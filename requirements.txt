@@ -1,0 +1,5 @@
+# This project uses only the Python standard library (tkinter ships with the
+# python.org Windows installer). There are no pip dependencies to install.
+#
+# External device tools (irecovery, ideviceinfo, idevicerestore, gaster, …) are
+# separate native binaries, not Python packages — see README.md "Prerequisites".
