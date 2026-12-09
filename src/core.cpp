@@ -307,6 +307,7 @@ const std::vector<ToolSpec>& known_tools() {
         {"img4tool", "img4tool", "Inspect / build IMG4 images (bridge on Windows)", false},
         {"pzb", "pzb", "Partial-zip download of IPSW components (bridge on Windows)", false},
         {"pongoterm", "pongoterm", "pongoOS terminal client: send commands / boot images (bridge on Windows)", false},
+        {"altserver", "AltServer", "AltStore sideloading daemon (needs Apple AMDS + Bonjour)", true},
     };
     return tools;
 }
@@ -400,6 +401,21 @@ const Step* find_step(const std::vector<Step>& steps, const std::string& key) {
     for (const Step& s : steps)
         if (s.key == key) return &s;
     return nullptr;
+}
+
+const std::vector<Step>& altstore_steps() {
+    // One real step: hand the picked .ipa, UDID and Apple ID to AltServer. The UI
+    // adds the Apple ID password to the child argv at launch (redacted in the log),
+    // so it never appears here. When AltServer is absent, build_command reports it
+    // missing with setup guidance - a sideload is never faked.
+    static const std::vector<Step> steps = {
+        {"sideload", "Sideload .ipa with AltServer",
+         "Install the selected .ipa onto the attached device with your Apple ID. "
+         "Pick AltStore.ipa here the first time so AltStore can re-sign apps on-device "
+         "afterwards. Free Apple IDs allow 3 apps and must be re-signed every 7 days.",
+         "altserver", {"-u", "%UDID%", "-a", "%APPLEID%", "%IPA%"}, false, false},
+    };
+    return steps;
 }
 
 std::pair<std::vector<std::string>, std::vector<std::string>>
@@ -593,5 +609,69 @@ const char* STIK_GUIDANCE =
     "   pairing file, enable the VPN, then use StikDebug to enable JIT for your app.\r\n\r\n"
     "The pairing file contains your host's private key. Treat it like a credential:\r\n"
     "do not share it and delete exported copies when you are done.";
+
+// Return the first of the candidate paths that exists, else "".
+static std::string first_existing(std::initializer_list<std::string> paths) {
+    std::error_code ec;
+    for (const std::string& p : paths)
+        if (!p.empty() && fs::exists(p, ec)) return p;
+    return "";
+}
+
+std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools) {
+    std::vector<Prereq> out;
+
+    std::string alt = tools.resolve("altserver");
+    out.push_back({"AltServer", !alt.empty(),
+                   alt.empty() ? "AltServer.exe not found - install AltServer for Windows (bundle it next to this app or add it to PATH)"
+                               : alt});
+
+    const char* cpf = std::getenv("CommonProgramFiles");
+    const char* cpf86 = std::getenv("CommonProgramFiles(x86)");
+    std::string amds = first_existing({
+        cpf ? std::string(cpf) + "\\Apple\\Mobile Device Support" : "",
+        cpf86 ? std::string(cpf86) + "\\Apple\\Mobile Device Support" : "",
+        "C:\\Program Files\\Common Files\\Apple\\Mobile Device Support"});
+    out.push_back({"Apple Mobile Device Support", !amds.empty(),
+                   amds.empty() ? "not found - install iTunes (the Apple.com build, not the Store app) for the AMDS driver"
+                                : amds});
+
+    const char* pf = std::getenv("ProgramFiles");
+    const char* pf86 = std::getenv("ProgramFiles(x86)");
+    std::string bonjour = first_existing({
+        pf ? std::string(pf) + "\\Bonjour\\mDNSResponder.exe" : "",
+        pf86 ? std::string(pf86) + "\\Bonjour\\mDNSResponder.exe" : "",
+        "C:\\Program Files\\Bonjour\\mDNSResponder.exe"});
+    out.push_back({"Bonjour", !bonjour.empty(),
+                   bonjour.empty() ? "not found - install iCloud (the Apple.com build) so AltServer can reach the device"
+                                   : bonjour});
+
+    auto records = list_pairing_records();
+    out.push_back({"Paired device", !records.empty(),
+                   records.empty() ? "no lockdown pairing record yet - connect the device, tap Trust, then run idevicepair pair"
+                                   : (std::to_string(records.size()) + " pairing record(s) under " + default_lockdown_dir())});
+    return out;
+}
+
+const char* ALTSTORE_GUIDANCE =
+    "AltStore sideloading - how it works on Windows\r\n\r\n"
+    "AltServer installs an .ipa onto the device with your Apple ID, then the AltStore\r\n"
+    "app re-signs your apps on-device before each 7-day certificate expires. Nothing\r\n"
+    "here fakes a successful install: each run launches the real AltServer and streams\r\n"
+    "its output below.\r\n\r\n"
+    "Prerequisites (use \"Check prerequisites\"):\r\n"
+    "1. AltServer for Windows - bundle AltServer.exe beside this app or add it to PATH.\r\n"
+    "2. iTunes from Apple.com (NOT the Microsoft Store version) for Apple Mobile Device\r\n"
+    "   Support, and iCloud from Apple.com for Bonjour.\r\n"
+    "3. Connect the device over USB, unlock it and tap \"Trust this computer\".\r\n\r\n"
+    "Sideloading:\r\n"
+    "1. Pick the .ipa. The first time, pick AltStore.ipa so AltStore itself is installed.\r\n"
+    "2. Enter your Apple ID e-mail and password. With two-factor auth on, use an\r\n"
+    "   app-specific password from appleid.apple.com. The password is sent only to\r\n"
+    "   AltServer and is redacted from the log; it is never saved.\r\n"
+    "3. Run the sideload and watch the log. On the device, trust the developer profile\r\n"
+    "   under Settings > General > VPN & Device Management.\r\n\r\n"
+    "Free Apple IDs: at most 3 sideloaded apps, and each must be re-signed every 7 days\r\n"
+    "(open AltStore on the device, or re-run this with AltServer running).";
 
 }  // namespace lik

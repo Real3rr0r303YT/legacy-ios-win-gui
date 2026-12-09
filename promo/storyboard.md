@@ -1,6 +1,6 @@
 # Storyboard — scene by scene
 
-Format: 1920×1080, 30 fps, ~52 s. Dark background `#16181C` (the app's own canvas),
+Format: 1920×1080, 30 fps, ~59 s. Dark background `#16181C` (the app's own canvas),
 Apple-blue accent `#0A84FF`, Segoe UI / SF-style type. Soft, slow motion — no hard
 cuts, gentle cross-dissolves (300 ms) and a slight Ken Burns push on screenshots.
 
@@ -38,24 +38,31 @@ cuts, gentle cross-dissolves (300 ms) and a slight Ken Burns push on screenshots
 - **On-screen text:** "checkm8 · pongoOS · Project Sandcastle — A7–A11"
 - **Audio:** VO line 5.
 
-### Scene 6 — StikDebug / JIT (0:37–0:44)
+### Scene 6 — AltStore sideloading (0:37–0:44)
+- **Visual:** Cross-dissolve to `05-altstore-sideload.png`. Pan from the prerequisite
+  check (AltServer / AMDS / Bonjour) down to the `.ipa` picker and the masked
+  password field. Animate a cursor on **"Sideload .ipa"**.
+- **On-screen text:** "AltStore sideloading · password redacted from the log"
+- **Audio:** VO line 6.
+
+### Scene 7 — StikDebug / JIT (0:44–0:51)
 - **Visual:** Cross-dissolve to `02-stikdebug-jit.png`. Slow pan from the prereq
   panel to the pairing panel.
 - **On-screen text:** "StikDebug / JIT · pairing inspected, private keys never read"
-- **Audio:** VO line 6.
+- **Audio:** VO line 7.
 
-### Scene 7 — Honest status (0:44–0:49)
+### Scene 8 — Honest status (0:51–0:56)
 - **Visual:** Cross-dissolve to `03-tools-environment.png`. Highlight the
   `[missing]` / `(native)` / `(needs bridge)` lines.
 - **On-screen text:** "No fake success — honest tool status"
-- **Audio:** VO line 7.
+- **Audio:** VO line 8.
 
-### Scene 8 — CTA (0:49–0:52)
+### Scene 9 — CTA (0:56–0:59)
 - **Visual:** Return to dark canvas, wordmark centered, GitHub + coffee links.
 - **On-screen text:**
   - `github.com/Real3rr0r303YT/legacy-ios-win-gui`
   - **buymeacoffee.com/3rr0r303YT**
-- **Audio:** VO line 8. Pad resolves.
+- **Audio:** VO line 9. Pad resolves.
 
 ---
 

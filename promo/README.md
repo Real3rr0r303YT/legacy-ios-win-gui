@@ -13,10 +13,15 @@ local `build-local.sh` script, both gated on a real renderer being available.
 | `build-local.sh` | Renders `promo.mp4` from the real screenshots with ffmpeg; if ffmpeg is missing it prints the exact install + run commands and exits (no fake output). |
 
 ## Assets used
-The three real screenshots in `../assets/screenshots/`:
+The five real screenshots in `../assets/screenshots/`:
 - `01-restore-dfu.png` — Restore / DFU workflows + live log console
+- `04-checkm8-pongoos.png` — checkm8 / pongoOS / Project Sandcastle tab
+- `05-altstore-sideload.png` — AltStore `.ipa` sideloading tab
 - `02-stikdebug-jit.png` — StikDebug (JIT) prerequisites + pairing inspection
 - `03-tools-environment.png` — honest tool/environment status
+
+A rendered vertical cut for TikTok (`legacy-ios-promo-tiktok.mp4`, 1080×1920, ~27 s,
+built locally with ffmpeg from these screenshots) is included in this folder.
 
 ## Connector status (checked this run)
 InVideo connector is authenticated (user `adminoy`, workspace free plan) but

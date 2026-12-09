@@ -5,7 +5,7 @@ Unicode true
 !define APPNAME     "Legacy iOS Kit - Windows"
 !define SHORTNAME   "LegacyiOSKit"
 !define COMPANY     "Real3rr0r303YT"
-!define VERSION     "2.1.0"
+!define VERSION     "2.2.0"
 !define EXENAME     "legacy-ios-win-gui.exe"
 !define URL         "https://github.com/Real3rr0r303YT/legacy-ios-win-gui"
 
@@ -18,7 +18,7 @@ SetCompressor /SOLID lzma
 Icon "..\assets\app.ico"
 UninstallIcon "..\assets\app.ico"
 
-VIProductVersion "2.1.0.0"
+VIProductVersion "2.2.0.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "CompanyName" "${COMPANY}"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -43,6 +43,7 @@ Section "Install"
     File "..\assets\screenshots\02-stikdebug-jit.png"
     File "..\assets\screenshots\03-tools-environment.png"
     File "..\assets\screenshots\04-checkm8-pongoos.png"
+    File "..\assets\screenshots\05-altstore-sideload.png"
 
     CreateDirectory "$SMPROGRAMS\${APPNAME}"
     CreateShortcut  "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0
@@ -69,6 +70,7 @@ Section "Uninstall"
     Delete "$INSTDIR\screenshots\02-stikdebug-jit.png"
     Delete "$INSTDIR\screenshots\03-tools-environment.png"
     Delete "$INSTDIR\screenshots\04-checkm8-pongoos.png"
+    Delete "$INSTDIR\screenshots\05-altstore-sideload.png"
     RMDir  "$INSTDIR\screenshots"
     Delete "$INSTDIR\uninstall.exe"
     RMDir  "$INSTDIR"

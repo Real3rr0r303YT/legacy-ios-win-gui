@@ -3,7 +3,8 @@
 A native Windows desktop front-end for the device workflows orchestrated by
 [LukeZGD/Legacy-iOS-Kit](https://github.com/LukeZGD/Legacy-iOS-Kit) — restoring,
 downgrading, exploiting (checkm8/limera1n) and jailbreaking legacy iOS/iPadOS
-devices — plus a dedicated **StikDebug (JIT)** preparation module for iOS 17.4+.
+devices — plus a dedicated **AltStore sideloading** tab and a **StikDebug (JIT)**
+preparation module for iOS 17.4+.
 
 Legacy-iOS-Kit itself is a single large Bash script (`restore.sh`) that runs on
 **Linux and macOS only**. This project does **not** fork or re-implement that
@@ -19,9 +20,9 @@ self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
 
 ## Screenshots
 
-| Restore / DFU | checkm8 / pongoOS | StikDebug (JIT) | Tools & Environment |
-|---|---|---|---|
-| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
+| Restore / DFU | checkm8 / pongoOS | AltStore | StikDebug (JIT) | Tools & Environment |
+|---|---|---|---|---|
+| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![AltStore](assets/screenshots/05-altstore-sideload.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
 
 Dark Apple/Hackintosh-inspired theme: segmented tabs, a live device badge, a command
 preview before every step, and a filterable live log console.
@@ -45,6 +46,9 @@ preview before every step, and a filterable live log console.
 - A dedicated **checkm8 / pongoOS / Project Sandcastle** tab for A7–A11 devices:
   pwned-DFU orchestration, raw pongoOS commands, a custom boot-image picker, and
   Project Sandcastle image booting.
+- An **AltStore sideloading** tab that drives the real AltServer for Windows to
+  install `.ipa` files with your Apple ID, with an honest prerequisite check and a
+  password that is injected into AltServer at launch and **redacted from the log**.
 
 **It is not:**
 
@@ -146,6 +150,7 @@ cmake/nomanifest.specs   drops the toolchain's bare default manifest
   `Yes, do as I say` and show the full command before running.
 - **Live log console** — per-stream colouring (stdout/stderr/system), substring
   filter, stream toggles, autoscroll, copy and save.
+- **AltStore tab** — `.ipa` sideloading via AltServer for Windows; see below.
 - **StikDebug (JIT) tab** — see below.
 - **Tools & Environment tab** — live presence/resolution table.
 
@@ -198,6 +203,7 @@ It is kept cleanly separate from the restore/DFU workflows.
   | `futurerestore` | SHSH-based restore *(bridge)* |
   | `gaster` / `ipwndfu` | checkm8/limera1n exploit *(bridge)* |
   | `img4tool`, `pzb` | IMG4 / partial-IPSW helpers *(bridge)* |
+  | `AltServer` | AltStore `.ipa` sideloading (needs Apple AMDS + Bonjour) |
 
 ---
 
@@ -236,9 +242,10 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **37 / 37 passing** — USB/`irecovery` parsers, mode classification,
-command building, the checkm8/pongoOS/Sandcastle command builders, the pairing
-secret-filter, and the decoy tripwire.
+Current status: **45 / 45 passing** — USB/`irecovery` parsers, mode classification,
+command building, the checkm8/pongoOS/Sandcastle command builders, the AltStore
+sideload builder (incl. a check that the Apple ID password never enters the built
+command), the pairing secret-filter, and the decoy tripwire.
 
 ---
 
@@ -296,6 +303,30 @@ bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. If `gaster`, `ipwndfu` or
 `pongoterm` is missing, the command preview says so with a bridge hint instead of
 pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
 are covered by the self-tests.
+
+## AltStore sideloading
+
+The **AltStore** tab drives [AltServer for Windows](https://altstore.io) to install
+`.ipa` files onto a connected device with your Apple ID. AltServer installs the app;
+the AltStore app then re-signs your apps on-device before each free-account
+certificate expires (7 days).
+
+- **Check prerequisites** — reports, honestly, whether AltServer, Apple's *Mobile
+  Device Support* (from iTunes), *Bonjour* (from iCloud) and a lockdown pairing
+  record are present, with setup guidance for whatever is missing.
+- **Click here and choose the .ipa to sideload** — a file picker for the package
+  (pick `AltStore.ipa` the first time so AltStore itself is installed).
+- **Apple ID + password** — the password field is masked; it is **never saved,
+  never part of the command builder, and redacted (`-p ****`) in the log**. It is
+  injected into the AltServer child process only at launch. With two-factor auth
+  on, use an app-specific password from appleid.apple.com.
+- **Sideload .ipa** — runs the real `AltServer -u <udid> -a <appleid> <ipa>` and
+  streams its output. If AltServer is missing, the log says so instead of faking a
+  successful install.
+
+Free Apple IDs are limited to 3 sideloaded apps and a 7-day re-sign cycle. The
+command builder lives in `core.cpp` (`altstore_steps()`) and is covered by the
+self-tests.
 
 ## Security & safe reversing decoys
 

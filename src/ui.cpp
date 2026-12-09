@@ -46,7 +46,7 @@ const COLORREF COL_BORDER  = RGB(54, 58, 66);
 
 // --------------------------------------------------------------- control ids
 enum {
-    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3,
+    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4,
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_STIK_PREREQ_BTN = 1200, IDC_STIK_PREREQ, IDC_PAIR_REFRESH, IDC_PAIR_LIST,
@@ -54,6 +54,8 @@ enum {
     IDC_CM8_NOTES = 1250, IDC_CM8_PWN, IDC_CM8_PWN2, IDC_PONGO_CMD, IDC_PONGO_SEND,
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN, IDC_SC_PICK, IDC_SC_EDIT, IDC_SC_RUN,
     IDC_TOOLS_TEXT = 1300, IDC_TOOLS_RESCAN,
+    IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ_BTN, IDC_ALT_PREREQ, IDC_ALT_IPA_PICK,
+    IDC_ALT_IPA_EDIT, IDC_ALT_APPLEID, IDC_ALT_PW, IDC_ALT_SIDELOAD,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT,
 };
@@ -79,10 +81,10 @@ struct App {
     HBRUSH br_bg = nullptr, br_panel = nullptr, br_header = nullptr;
 
     int page = 0;
-    std::vector<HWND> page_ctrls[4];
+    std::vector<HWND> page_ctrls[5];
 
     // controls
-    HWND seg[4] = {};
+    HWND seg[5] = {};
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
@@ -93,6 +95,9 @@ struct App {
     HWND stik_prereq_btn = nullptr, stik_prereq = nullptr, pair_refresh = nullptr,
          pair_list = nullptr, pair_info = nullptr, pair_export = nullptr,
          stik_guide = nullptr;
+    HWND alt_notes = nullptr, alt_prereq_btn = nullptr, alt_prereq = nullptr,
+         alt_ipa_pick = nullptr, alt_ipa_edit = nullptr, alt_appleid = nullptr,
+         alt_pw = nullptr, alt_sideload = nullptr;
     HWND tools_text = nullptr, tools_rescan = nullptr;
     HWND log_filter = nullptr, chk_out = nullptr, chk_err = nullptr, chk_sys = nullptr,
          log_copy = nullptr, log_save = nullptr, log_clear = nullptr, log_edit = nullptr;
@@ -162,7 +167,7 @@ void draw_button(DRAWITEMSTRUCT* dis) {
     const bool disabled = (dis->itemState & ODS_DISABLED);
 
     bool primary = (id == IDC_RUN);
-    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG3);
+    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG4);
     bool seg_active = segment && (id - IDC_SEG0 == g->page);
 
     COLORREF fill = COL_PANEL, txt = COL_TEXT;
@@ -577,12 +582,46 @@ void browse_into(HWND edit, const char* filter) {
     if (GetOpenFileNameA(&ofn)) set_text(edit, file);
 }
 
+// ------------------------------------------------------- AltStore sideloading
+void check_alt_prereqs() {
+    auto reqs = check_altstore_prereqs(g->tools);
+    std::string t;
+    for (const auto& r : reqs)
+        t += (r.ok ? "[ ok ] " : "[ !! ] ") + r.name + "\r\n        " + r.detail + "\r\n";
+    set_text(g->alt_prereq, t);
+}
+
+void run_altstore_sideload() {
+    if (g->runner.running()) { log_append({Stream::System, "a command is already running - cancel it first"}); return; }
+    std::string pw = get_text(g->alt_pw);
+    if (pw.empty()) { log_append({Stream::System, "enter your Apple ID password first (use an app-specific password if two-factor auth is on)"}); return; }
+    const Step* s = find_step(altstore_steps(), "sideload");
+    if (!s) return;
+    std::map<std::string, std::string> p = device_params();  // supplies %UDID%
+    p["APPLEID"] = get_text(g->alt_appleid);
+    p["IPA"]     = get_text(g->alt_ipa_edit);
+    auto br = build_command(*s, g->tools, p);
+    if (!br.ok) { log_append({Stream::System, "cannot sideload: " + br.reason}); return; }
+    // Inject -p <password> right after the exe. The password is never logged: the
+    // displayed command shows it redacted, and it never touches the core builder.
+    std::vector<std::string> cmd = br.cmd, shown = br.cmd;
+    cmd.insert(cmd.begin() + 1, {"-p", pw});
+    shown.insert(shown.begin() + 1, {"-p", "****"});
+    log_append({Stream::System, "> " + build_command_line(shown)});
+    EnableWindow(g->cancel, TRUE);
+    g->runner.start(cmd,
+        [](const LogLine& l) {
+            if (g->hwnd) PostMessageA(g->hwnd, WM_APP_LOG, (WPARAM)l.stream, (LPARAM)new std::string(l.text));
+        },
+        [](int rc) { if (g->hwnd) PostMessageA(g->hwnd, WM_APP_DONE, (WPARAM)rc, 0); });
+}
+
 // ---------------------------------------------------------------- layout
 void show_page(int p) {
     g->page = p;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         for (HWND h : g->page_ctrls[i]) ShowWindow(h, i == p ? SW_SHOW : SW_HIDE);
-    for (int i = 0; i < 4; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
+    for (int i = 0; i < 5; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
 }
 
 void layout() {
@@ -598,7 +637,7 @@ void layout() {
     int content_bottom = log_top - 10;
 
     int seg_w = 180;
-    for (int i = 0; i < 4; ++i) MoveWindow(g->seg[i], pad + i * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
+    for (int i = 0; i < 5; ++i) MoveWindow(g->seg[i], pad + i * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
 
     int cx = pad, cw = W - 2 * pad;
     // page 0
@@ -639,7 +678,23 @@ void layout() {
     MoveWindow(g->pair_export, px + 188, content_top, 160, 28, TRUE);
     MoveWindow(g->pair_list, px, content_top + 34, halfw, 120, TRUE);
     MoveWindow(g->pair_info, px, content_top + 160, halfw, content_bottom - (content_top + 160), TRUE);
-    // page 3 - Tools & Environment
+    // page 3 - AltStore sideloading (input rows anchored to the bottom so they
+    // never collide with the log console; the prereq box flexes to fill the gap)
+    {
+        int y = content_top;
+        MoveWindow(g->alt_notes, cx, y, cw, 110, TRUE); y += 120;
+        MoveWindow(g->alt_prereq_btn, cx, y, 180, 28, TRUE); y += 34;
+        int row_h = 30, gap = 10;
+        int r3 = content_bottom - row_h;        // Apple ID / password / sideload
+        int r2 = r3 - row_h - gap;              // .ipa picker + path
+        MoveWindow(g->alt_prereq, cx, y, cw, (r2 - 8) - y, TRUE);
+        MoveWindow(g->alt_ipa_pick, cx, r2, 300, row_h, TRUE);
+        MoveWindow(g->alt_ipa_edit, cx + 310, r2 + 2, cw - 310, 26, TRUE);
+        MoveWindow(g->alt_appleid, cx, r3 + 2, 330, 26, TRUE);
+        MoveWindow(g->alt_pw, cx + 340, r3 + 2, cw - 340 - 160, 26, TRUE);
+        MoveWindow(g->alt_sideload, cx + cw - 150, r3, 150, row_h, TRUE);
+    }
+    // page 4 - Tools & Environment
     MoveWindow(g->tools_rescan, cx, content_top, 140, 28, TRUE);
     MoveWindow(g->tools_text, cx, content_top + 34, cw, content_bottom - (content_top + 34), TRUE);
 
@@ -670,7 +725,7 @@ void paint_header(HDC dc) {
     SelectObject(dc, g->font);
     SetTextColor(dc, COL_SUBTEXT);
     RECT sr = {18, 50, 700, 70};
-    DrawTextA(dc, "Native C++ companion  |  restore, DFU, checkm8 / pongoOS, SHSH & StikDebug / JIT", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextA(dc, "Native C++ companion  |  restore, DFU, checkm8 / pongoOS, AltStore, SHSH & StikDebug / JIT", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
     // device badge + fields (right side)
     const DeviceState& d = g->device;
@@ -706,7 +761,8 @@ void create_controls() {
     g->seg[0] = make_button("Restore / DFU", IDC_SEG0);
     g->seg[1] = make_button("checkm8 / pongoOS", IDC_SEG1);
     g->seg[2] = make_button("StikDebug (JIT)", IDC_SEG2);
-    g->seg[3] = make_button("Tools & Environment", IDC_SEG3);
+    g->seg[3] = make_button("AltStore", IDC_SEG3);
+    g->seg[4] = make_button("Tools & Environment", IDC_SEG4);
     for (HWND h : g->seg) ShowWindow(h, SW_SHOW);
 
     // page 0
@@ -760,10 +816,26 @@ void create_controls() {
     g->page_ctrls[2] = {g->stik_prereq_btn, g->stik_prereq, g->stik_guide,
                         g->pair_refresh, g->pair_export, g->pair_list, g->pair_info};
 
-    // page 3 - Tools & Environment
+    // page 3 - AltStore sideloading
+    g->alt_notes = make_edit_ro(IDC_ALT_NOTES);
+    set_text(g->alt_notes, ALTSTORE_GUIDANCE);
+    g->alt_prereq_btn = make_button("Check prerequisites", IDC_ALT_PREREQ_BTN);
+    g->alt_prereq = make_edit_ro(IDC_ALT_PREREQ);
+    g->alt_ipa_pick = make_button("Click here and choose the .ipa to sideload", IDC_ALT_IPA_PICK);
+    g->alt_ipa_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_ALT_IPA_EDIT, WS_EX_CLIENTEDGE);
+    SendMessageA(g->alt_ipa_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no .ipa selected");
+    g->alt_appleid = make("EDIT", "", ES_AUTOHSCROLL, IDC_ALT_APPLEID, WS_EX_CLIENTEDGE);
+    SendMessageA(g->alt_appleid, EM_SETCUEBANNER, TRUE, (LPARAM)L"Apple ID e-mail");
+    g->alt_pw = make("EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD, IDC_ALT_PW, WS_EX_CLIENTEDGE);
+    SendMessageA(g->alt_pw, EM_SETCUEBANNER, TRUE, (LPARAM)L"Apple ID password (not saved)");
+    g->alt_sideload = make_button("Sideload .ipa", IDC_ALT_SIDELOAD);
+    g->page_ctrls[3] = {g->alt_notes, g->alt_prereq_btn, g->alt_prereq, g->alt_ipa_pick,
+                        g->alt_ipa_edit, g->alt_appleid, g->alt_pw, g->alt_sideload};
+
+    // page 4 - Tools & Environment
     g->tools_rescan = make_button("Re-scan tools", IDC_TOOLS_RESCAN);
     g->tools_text = make_edit_ro(IDC_TOOLS_TEXT);
-    g->page_ctrls[3] = {g->tools_rescan, g->tools_text};
+    g->page_ctrls[4] = {g->tools_rescan, g->tools_text};
 
     // log console
     g->log_filter = make("EDIT", "", ES_AUTOHSCROLL, IDC_LOG_FILTER, WS_EX_CLIENTEDGE);
@@ -783,7 +855,7 @@ void create_controls() {
     EnableWindow(g->run, FALSE);
     EnableWindow(g->cancel, FALSE);
     refresh_tools();
-    log_append({Stream::System, "ready - select a workflow, or open the checkm8 / pongoOS, StikDebug or Tools tab"});
+    log_append({Stream::System, "ready - select a workflow, or open the checkm8 / pongoOS, AltStore, StikDebug or Tools tab"});
     show_page(0);
 }
 
@@ -859,6 +931,10 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_SEG1: show_page(1); return 0;
                 case IDC_SEG2: show_page(2); return 0;
                 case IDC_SEG3: show_page(3); return 0;
+                case IDC_SEG4: show_page(4); return 0;
+                case IDC_ALT_PREREQ_BTN: check_alt_prereqs(); return 0;
+                case IDC_ALT_IPA_PICK: browse_into(g->alt_ipa_edit, "iOS app packages\0*.ipa\0All files\0*.*\0"); return 0;
+                case IDC_ALT_SIDELOAD: run_altstore_sideload(); return 0;
                 case IDC_CM8_PWN: run_pongo_step("pwn"); return 0;
                 case IDC_CM8_PWN2: run_pongo_step("pwn_ipwndfu"); return 0;
                 case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;

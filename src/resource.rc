@@ -5,8 +5,8 @@ APPICON ICON "..\\assets\\app.ico"
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,1,0,0
- PRODUCTVERSION 2,1,0,0
+ FILEVERSION 2,2,0,0
+ PRODUCTVERSION 2,2,0,0
  FILEOS VOS__WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -16,11 +16,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Real3rr0r303YT"
             VALUE "FileDescription",  "Legacy iOS Kit - Windows (native C++ companion)"
-            VALUE "FileVersion",      "2.1.0.0"
+            VALUE "FileVersion",      "2.2.0.0"
             VALUE "InternalName",     "legacy-ios-win-gui"
             VALUE "OriginalFilename", "legacy-ios-win-gui.exe"
             VALUE "ProductName",      "Legacy iOS Kit - Windows"
-            VALUE "ProductVersion",   "2.1.0.0"
+            VALUE "ProductVersion",   "2.2.0.0"
         END
     END
     BLOCK "VarFileInfo"
