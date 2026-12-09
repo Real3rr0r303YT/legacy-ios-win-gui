@@ -12,8 +12,19 @@ tools (libimobiledevice, libirecovery, idevicerestore, gaster, ipwndfu,
 tsschecker, …) from a responsive, non-blocking interface, and is honest about
 which of those tools can run natively on Windows and which still need a bridge.
 
-The GUI is pure Python standard library (tkinter). There are no pip
-dependencies.
+The app is a **native C++ Win32** program built with CMake — a single
+self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
+
+---
+
+## Screenshots
+
+| Restore / DFU | StikDebug (JIT) | Tools & Environment |
+|---|---|---|
+| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
+
+Dark Apple/Hackintosh-inspired theme: segmented tabs, a live device badge, a command
+preview before every step, and a filterable live log console.
 
 ---
 
@@ -93,35 +104,29 @@ distinct methods used deliberately:
 
 ## Architecture overview
 
-Two layers that never share Tk state:
+Two layers that never share window state:
 
 ```
-legacy_ios_win_gui/
-  app.py                 main window; the single after() pump that marshals
-                         backend queues onto the Tk main loop
-  backend/               no tkinter imports anywhere in here
-    process.py           ProcessRunner: streams stdout/stderr to a queue on
-                         worker threads; cancellable; run_capture() for probes
-    tools.py             ToolRegistry: resolve tools from bundled dir / PATH,
-                         classify native-Windows vs. bridge
-    device.py            DevicePoller + pure parsers (USB PIDs, irecovery -q)
-    workflows.py         Workflow/Step model distilled from restore.sh
-    stikdebug.py         prerequisites, pairing-record inspect/export (no key leak)
-  ui/                    tkinter widgets; drain queues, never block
-    devicepanel.py       coloured mode badge + identifiers
-    logconsole.py        filter / copy / save live console
-    workflowtab.py       workflow runner + typed destructive confirmation
-    stikdebugtab.py      StikDebug/JIT preparation tab
-    toolstab.py          live tool-presence table
-tests/                   assert-based unit tests (stdlib unittest)
+src/
+  core.hpp / core.cpp    UI-agnostic backend: ProcessRunner (threaded, cancellable
+                         stdout/stderr streaming), run_capture() probes, SetupAPI
+                         USB enumeration, ToolRegistry, the Workflow/Step model
+                         distilled from restore.sh, and StikDebug pairing inspect/
+                         export (never reads private keys)
+  ui.cpp                 Win32 GUI: one top-level window, segmented tabs, device
+                         header, log console; marshals worker output via PostMessage
+  main.cpp               WinMain + `--selftest` dispatch
+  selftest.cpp           assert-based unit tests (own console target: lik-selftest)
+  decoys.hpp / .cpp      safe reversing tripwires (local diagnostic log only)
+  resource.rc            icon, Common-Controls v6 manifest, version info
+cmake/nomanifest.specs   drops the toolchain's bare default manifest
 ```
 
-- **Non-blocking by construction.** Every external command runs in
-  `ProcessRunner` on its own threads; the UI only ever reads a `queue.Queue`
-  from a ~120 ms `after()` pump. Device polling runs on a separate thread and
-  posts snapshots to its own queue.
-- **Modular backend adapters.** Adding a tool/workflow is a data change in
-  `tools.py` / `workflows.py`; the UI needs no edits.
+- **Non-blocking by construction.** Every external command runs in `ProcessRunner`
+  on its own threads; output is marshalled to the UI thread with `PostMessage`.
+  Device polling runs on a separate thread. A hung tool can never freeze the window.
+- **Data-driven adapters.** Adding a tool/workflow is a data change in
+  `known_tools()` / `workflows()`; the UI needs no edits.
 
 ---
 
@@ -170,9 +175,7 @@ It is kept cleanly separate from the restore/DFU workflows.
 
 ## Prerequisites
 
-- **Windows 10 or 11.**
-- **Python 3.9+** from [python.org](https://www.python.org/) (the official
-  installer includes tkinter). No pip packages are required.
+- **Windows 10 or 11.** The app is self-contained — no Python, no runtime DLLs.
 - **Apple USB stack** — install *Apple Devices* (Microsoft Store) or iTunes so
   Windows can enumerate and pair with the device.
 - **External device tools** — supply the native binaries yourself. Put them on
@@ -195,25 +198,43 @@ It is kept cleanly separate from the restore/DFU workflows.
 
 ---
 
-## Setup & run
+## Install
+
+**Easiest — download the installer.** Grab `legacy-ios-win-gui-setup.exe` from the
+[Releases](https://github.com/Real3rr0r303YT/legacy-ios-win-gui/releases) page and
+run it. It is a per-user install (no admin / UAC), adds a Start-menu shortcut, and
+can be removed from *Apps & features*. The standalone `legacy-ios-win-gui.exe` is
+attached too if you prefer no installer.
+
+## Build from source
+
+Requires CMake 3.16+, Ninja, and a MinGW-w64 g++ toolchain (MSVC also works).
 
 ```powershell
 git clone https://github.com/Real3rr0r303YT/legacy-ios-win-gui.git
 cd legacy-ios-win-gui
-python -m legacy_ios_win_gui
+cmake -S . -B build -G Ninja
+cmake --build build
+.\build\legacy-ios-win-gui.exe
 ```
 
-or:
+Build the installer (needs NSIS `makensis` on PATH):
 
 ```powershell
-python run.py
+makensis installer\installer.nsi
 ```
 
-Run the tests:
+## Tests
+
+The build produces a console self-test runner; the GUI exe can also run it via a flag:
 
 ```powershell
-python -m unittest discover -s tests
+.\build\lik-selftest.exe
+.\build\legacy-ios-win-gui.exe --selftest
 ```
+
+Current status: **27 / 27 passing** — USB/`irecovery` parsers, mode classification,
+command building, the pairing secret-filter, and the decoy tripwire.
 
 ---
 
@@ -246,6 +267,27 @@ responsible for complying with the laws and warranty terms that apply to you.
 
 This project is not affiliated with Apple Inc. "iOS", "iPadOS" and "iPhone" are
 trademarks of Apple Inc., used here for identification only.
+
+---
+
+## Security & safe reversing decoys
+
+The binary contains **safe** reversing-analysis tripwires (`src/decoys.*`): a few
+tempting-looking decoy symbols and a benign debugger-presence probe. If one is
+invoked — e.g. while someone pokes at the binary — it only appends a line to a local
+diagnostic log at `%LOCALAPPDATA%\legacy-ios-win-gui\diagnostics.log` and returns a
+neutral value. They introduce **no real vulnerabilities, backdoors, anti-debug
+evasion, or secret exposure**.
+
+A full static review is in [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md): no
+committed secrets, no shell-injection surface (processes launch via `CreateProcess`
+with per-argument quoting, never `cmd.exe`), destructive steps gated by the typed
+phrase, and pairing private keys never read.
+
+## Promo
+
+A ready-to-produce promo package — voiceover script, storyboard, an InVideo prompt,
+and an ffmpeg build script — lives in [`promo/`](promo/).
 
 ---
 
