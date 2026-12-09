@@ -1,6 +1,6 @@
 # Storyboard — scene by scene
 
-Format: 1920×1080, 30 fps, ~45 s. Dark background `#16181C` (the app's own canvas),
+Format: 1920×1080, 30 fps, ~52 s. Dark background `#16181C` (the app's own canvas),
 Apple-blue accent `#0A84FF`, Segoe UI / SF-style type. Soft, slow motion — no hard
 cuts, gentle cross-dissolves (300 ms) and a slight Ken Burns push on screenshots.
 
@@ -31,24 +31,31 @@ cuts, gentle cross-dissolves (300 ms) and a slight Ken Burns push on screenshots
 - **On-screen text:** "Every command shown before it runs · typed confirm for erase"
 - **Audio:** VO line 4.
 
-### Scene 5 — StikDebug / JIT (0:29–0:37)
+### Scene 5 — checkm8 / pongoOS / Sandcastle (0:29–0:37)
+- **Visual:** Cross-dissolve to `04-checkm8-pongoos.png`. Slow pan down the tab:
+  the compatibility note → the checkm8 buttons → the boot-image picker. Animate a
+  cursor clicking **"Click here and go to your file you want to boot"**.
+- **On-screen text:** "checkm8 · pongoOS · Project Sandcastle — A7–A11"
+- **Audio:** VO line 5.
+
+### Scene 6 — StikDebug / JIT (0:37–0:44)
 - **Visual:** Cross-dissolve to `02-stikdebug-jit.png`. Slow pan from the prereq
   panel to the pairing panel.
 - **On-screen text:** "StikDebug / JIT · pairing inspected, private keys never read"
-- **Audio:** VO line 5.
+- **Audio:** VO line 6.
 
-### Scene 6 — Honest status (0:37–0:42)
+### Scene 7 — Honest status (0:44–0:49)
 - **Visual:** Cross-dissolve to `03-tools-environment.png`. Highlight the
   `[missing]` / `(native)` / `(needs bridge)` lines.
 - **On-screen text:** "No fake success — honest tool status"
-- **Audio:** VO line 6.
+- **Audio:** VO line 7.
 
-### Scene 7 — CTA (0:42–0:45)
+### Scene 8 — CTA (0:49–0:52)
 - **Visual:** Return to dark canvas, wordmark centered, GitHub + coffee links.
 - **On-screen text:**
   - `github.com/Real3rr0r303YT/legacy-ios-win-gui`
   - **buymeacoffee.com/3rr0r303YT**
-- **Audio:** VO line 7. Pad resolves.
+- **Audio:** VO line 8. Pad resolves.
 
 ---
 

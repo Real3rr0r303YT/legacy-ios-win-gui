@@ -46,11 +46,13 @@ const COLORREF COL_BORDER  = RGB(54, 58, 66);
 
 // --------------------------------------------------------------- control ids
 enum {
-    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2,
+    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3,
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_STIK_PREREQ_BTN = 1200, IDC_STIK_PREREQ, IDC_PAIR_REFRESH, IDC_PAIR_LIST,
     IDC_PAIR_INFO, IDC_PAIR_EXPORT,
+    IDC_CM8_NOTES = 1250, IDC_CM8_PWN, IDC_CM8_PWN2, IDC_PONGO_CMD, IDC_PONGO_SEND,
+    IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN, IDC_SC_PICK, IDC_SC_EDIT, IDC_SC_RUN,
     IDC_TOOLS_TEXT = 1300, IDC_TOOLS_RESCAN,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT,
@@ -77,13 +79,17 @@ struct App {
     HBRUSH br_bg = nullptr, br_panel = nullptr, br_header = nullptr;
 
     int page = 0;
-    std::vector<HWND> page_ctrls[3];
+    std::vector<HWND> page_ctrls[4];
 
     // controls
-    HWND seg[3] = {};
+    HWND seg[4] = {};
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
+    HWND cm8_notes = nullptr, cm8_pwn = nullptr, cm8_pwn2 = nullptr,
+         pongo_cmd = nullptr, pongo_send = nullptr, boot_pick = nullptr,
+         boot_edit = nullptr, boot_run = nullptr, sc_pick = nullptr,
+         sc_edit = nullptr, sc_run = nullptr;
     HWND stik_prereq_btn = nullptr, stik_prereq = nullptr, pair_refresh = nullptr,
          pair_list = nullptr, pair_info = nullptr, pair_export = nullptr,
          stik_guide = nullptr;
@@ -156,7 +162,7 @@ void draw_button(DRAWITEMSTRUCT* dis) {
     const bool disabled = (dis->itemState & ODS_DISABLED);
 
     bool primary = (id == IDC_RUN);
-    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG2);
+    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG3);
     bool seg_active = segment && (id - IDC_SEG0 == g->page);
 
     COLORREF fill = COL_PANEL, txt = COL_TEXT;
@@ -539,12 +545,44 @@ void copy_log() {
     CloseClipboard();
 }
 
+// ------------------------------------------------- checkm8 / pongoOS / sandcastle
+void run_pongo_step(const std::string& key) {
+    if (g->runner.running()) { log_append({Stream::System, "a command is already running - cancel it first"}); return; }
+    const Step* s = find_step(pongo_steps(), key);
+    if (!s) return;
+    std::map<std::string, std::string> p = device_params();
+    p["PONGOCMD"]   = get_text(g->pongo_cmd);
+    p["BOOTIMG"]    = get_text(g->boot_edit);
+    p["SANDCASTLE"] = get_text(g->sc_edit);
+    auto br = build_command(*s, g->tools, p);
+    if (!br.ok) { log_append({Stream::System, "cannot run '" + s->title + "': " + br.reason}); return; }
+    log_append({Stream::System, "> " + build_command_line(br.cmd)});
+    EnableWindow(g->cancel, TRUE);
+    g->runner.start(br.cmd,
+        [](const LogLine& l) {
+            if (g->hwnd) PostMessageA(g->hwnd, WM_APP_LOG, (WPARAM)l.stream, (LPARAM)new std::string(l.text));
+        },
+        [](int rc) { if (g->hwnd) PostMessageA(g->hwnd, WM_APP_DONE, (WPARAM)rc, 0); });
+}
+
+void browse_into(HWND edit, const char* filter) {
+    char file[MAX_PATH] = "";
+    OPENFILENAMEA ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g->hwnd;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (GetOpenFileNameA(&ofn)) set_text(edit, file);
+}
+
 // ---------------------------------------------------------------- layout
 void show_page(int p) {
     g->page = p;
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 4; ++i)
         for (HWND h : g->page_ctrls[i]) ShowWindow(h, i == p ? SW_SHOW : SW_HIDE);
-    for (int i = 0; i < 3; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
+    for (int i = 0; i < 4; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
 }
 
 void layout() {
@@ -560,7 +598,7 @@ void layout() {
     int content_bottom = log_top - 10;
 
     int seg_w = 180;
-    for (int i = 0; i < 3; ++i) MoveWindow(g->seg[i], pad + i * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
+    for (int i = 0; i < 4; ++i) MoveWindow(g->seg[i], pad + i * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
 
     int cx = pad, cw = W - 2 * pad;
     // page 0
@@ -576,7 +614,22 @@ void layout() {
     MoveWindow(g->run, rx + rw - 88, py, 88, 26, TRUE);
     MoveWindow(g->step_detail, rx, py + 34, rw, content_bottom - (py + 34), TRUE);
     MoveWindow(g->cancel, cx, content_bottom - 28, 120, 26, TRUE);
-    // page 1
+    // page 1 - checkm8 / pongoOS / Project Sandcastle
+    {
+        int y = content_top;
+        MoveWindow(g->cm8_notes, cx, y, cw, 104, TRUE); y += 114;
+        MoveWindow(g->cm8_pwn, cx, y, 230, 30, TRUE);
+        MoveWindow(g->cm8_pwn2, cx + 238, y, 230, 30, TRUE); y += 42;
+        MoveWindow(g->pongo_cmd, cx, y + 2, cw - 200, 26, TRUE);
+        MoveWindow(g->pongo_send, cx + cw - 190, y, 190, 30, TRUE); y += 42;
+        MoveWindow(g->boot_pick, cx, y, 380, 30, TRUE);
+        MoveWindow(g->boot_edit, cx + 390, y + 2, cw - 390 - 150, 26, TRUE);
+        MoveWindow(g->boot_run, cx + cw - 140, y, 140, 30, TRUE); y += 42;
+        MoveWindow(g->sc_pick, cx, y, 300, 30, TRUE);
+        MoveWindow(g->sc_edit, cx + 310, y + 2, cw - 310 - 150, 26, TRUE);
+        MoveWindow(g->sc_run, cx + cw - 140, y, 140, 30, TRUE);
+    }
+    // page 2 - StikDebug
     int halfw = (cw - 12) / 2;
     MoveWindow(g->stik_prereq_btn, cx, content_top, 180, 28, TRUE);
     MoveWindow(g->stik_prereq, cx, content_top + 34, halfw, 150, TRUE);
@@ -586,7 +639,7 @@ void layout() {
     MoveWindow(g->pair_export, px + 188, content_top, 160, 28, TRUE);
     MoveWindow(g->pair_list, px, content_top + 34, halfw, 120, TRUE);
     MoveWindow(g->pair_info, px, content_top + 160, halfw, content_bottom - (content_top + 160), TRUE);
-    // page 2
+    // page 3 - Tools & Environment
     MoveWindow(g->tools_rescan, cx, content_top, 140, 28, TRUE);
     MoveWindow(g->tools_text, cx, content_top + 34, cw, content_bottom - (content_top + 34), TRUE);
 
@@ -617,7 +670,7 @@ void paint_header(HDC dc) {
     SelectObject(dc, g->font);
     SetTextColor(dc, COL_SUBTEXT);
     RECT sr = {18, 50, 700, 70};
-    DrawTextA(dc, "Native C++ companion  |  restore, DFU, SHSH, jailbreak & StikDebug / JIT", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextA(dc, "Native C++ companion  |  restore, DFU, checkm8 / pongoOS, SHSH & StikDebug / JIT", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
     // device badge + fields (right side)
     const DeviceState& d = g->device;
@@ -651,8 +704,9 @@ void paint_header(HDC dc) {
 // ----------------------------------------------------------------- creation
 void create_controls() {
     g->seg[0] = make_button("Restore / DFU", IDC_SEG0);
-    g->seg[1] = make_button("StikDebug (JIT)", IDC_SEG1);
-    g->seg[2] = make_button("Tools & Environment", IDC_SEG2);
+    g->seg[1] = make_button("checkm8 / pongoOS", IDC_SEG1);
+    g->seg[2] = make_button("StikDebug (JIT)", IDC_SEG2);
+    g->seg[3] = make_button("Tools & Environment", IDC_SEG3);
     for (HWND h : g->seg) ShowWindow(h, SW_SHOW);
 
     // page 0
@@ -669,7 +723,32 @@ void create_controls() {
     for (const auto& wf : workflows())
         SendMessageA(g->wf_list, LB_ADDSTRING, 0, (LPARAM)wf.name.c_str());
 
-    // page 1
+    // page 1 - checkm8 / pongoOS / Project Sandcastle
+    g->cm8_notes = make_edit_ro(IDC_CM8_NOTES);
+    set_text(g->cm8_notes,
+        "checkm8 covers A7-A11 (iPhone 5s through iPhone X; e.g. iPhone 6/6s and iPhone 7). "
+        "On A9-A11 this is the iOS 15.x rootful context. Put the device in DFU first - the "
+        "Restore / DFU tab explains the button combo.\r\n"
+        "On Windows the exploit and pongoOS talk to the device over USB, which needs a bridge: "
+        "WSL2 + usbipd-win, or MSYS2/MinGW. Nothing here fakes exploit success or device state - "
+        "each button runs a real tool and streams its output to the log below.");
+    g->cm8_pwn  = make_button("Enter pwned DFU (checkm8)", IDC_CM8_PWN);
+    g->cm8_pwn2 = make_button("checkm8 via ipwndfu", IDC_CM8_PWN2);
+    g->pongo_cmd = make("EDIT", "", ES_AUTOHSCROLL, IDC_PONGO_CMD, WS_EX_CLIENTEDGE);
+    SendMessageA(g->pongo_cmd, EM_SETCUEBANNER, TRUE, (LPARAM)L"pongoOS command, e.g. sep auto");
+    g->pongo_send = make_button("Send pongoOS command", IDC_PONGO_SEND);
+    g->boot_pick = make_button("Click here and go to your file you want to boot", IDC_BOOT_PICK);
+    g->boot_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT, WS_EX_CLIENTEDGE);
+    SendMessageA(g->boot_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no boot image selected");
+    g->boot_run = make_button("Boot image", IDC_BOOT_RUN);
+    g->sc_pick = make_button("Load Project Sandcastle image...", IDC_SC_PICK);
+    g->sc_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_SC_EDIT, WS_EX_CLIENTEDGE);
+    SendMessageA(g->sc_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no Sandcastle image selected");
+    g->sc_run = make_button("Boot Sandcastle", IDC_SC_RUN);
+    g->page_ctrls[1] = {g->cm8_notes, g->cm8_pwn, g->cm8_pwn2, g->pongo_cmd, g->pongo_send,
+                        g->boot_pick, g->boot_edit, g->boot_run, g->sc_pick, g->sc_edit, g->sc_run};
+
+    // page 2 - StikDebug
     g->stik_prereq_btn = make_button("Check prerequisites", IDC_STIK_PREREQ_BTN);
     g->stik_prereq = make_edit_ro(IDC_STIK_PREREQ);
     g->stik_guide = make_edit_ro(IDC_STIK_PREREQ + 100);
@@ -678,13 +757,13 @@ void create_controls() {
     g->pair_list = make_listbox(IDC_PAIR_LIST);
     g->pair_info = make_edit_ro(IDC_PAIR_INFO);
     set_text(g->stik_guide, STIK_GUIDANCE);
-    g->page_ctrls[1] = {g->stik_prereq_btn, g->stik_prereq, g->stik_guide,
+    g->page_ctrls[2] = {g->stik_prereq_btn, g->stik_prereq, g->stik_guide,
                         g->pair_refresh, g->pair_export, g->pair_list, g->pair_info};
 
-    // page 2
+    // page 3 - Tools & Environment
     g->tools_rescan = make_button("Re-scan tools", IDC_TOOLS_RESCAN);
     g->tools_text = make_edit_ro(IDC_TOOLS_TEXT);
-    g->page_ctrls[2] = {g->tools_rescan, g->tools_text};
+    g->page_ctrls[3] = {g->tools_rescan, g->tools_text};
 
     // log console
     g->log_filter = make("EDIT", "", ES_AUTOHSCROLL, IDC_LOG_FILTER, WS_EX_CLIENTEDGE);
@@ -704,7 +783,7 @@ void create_controls() {
     EnableWindow(g->run, FALSE);
     EnableWindow(g->cancel, FALSE);
     refresh_tools();
-    log_append({Stream::System, "ready - select a workflow, or open the StikDebug or Tools tab"});
+    log_append({Stream::System, "ready - select a workflow, or open the checkm8 / pongoOS, StikDebug or Tools tab"});
     show_page(0);
 }
 
@@ -779,6 +858,14 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_SEG0: show_page(0); return 0;
                 case IDC_SEG1: show_page(1); return 0;
                 case IDC_SEG2: show_page(2); return 0;
+                case IDC_SEG3: show_page(3); return 0;
+                case IDC_CM8_PWN: run_pongo_step("pwn"); return 0;
+                case IDC_CM8_PWN2: run_pongo_step("pwn_ipwndfu"); return 0;
+                case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;
+                case IDC_BOOT_PICK: browse_into(g->boot_edit, "Boot images / payloads\0*.img4;*.im4p;*.bin;*.macho;*.raw\0All files\0*.*\0"); return 0;
+                case IDC_BOOT_RUN: run_pongo_step("bootimg"); return 0;
+                case IDC_SC_PICK: browse_into(g->sc_edit, "Sandcastle images\0*.img4;*.img;*.ipsw;*.dmg\0All files\0*.*\0"); return 0;
+                case IDC_SC_RUN: run_pongo_step("sandcastle"); return 0;
                 case IDC_WF_LIST: if (code == LBN_SELCHANGE) { refresh_workflow_summary(); refresh_step_detail(); } return 0;
                 case IDC_STEP_LIST: if (code == LBN_SELCHANGE) refresh_step_detail(); return 0;
                 case IDC_PARAM_EDIT: if (code == EN_CHANGE) refresh_step_detail(); return 0;

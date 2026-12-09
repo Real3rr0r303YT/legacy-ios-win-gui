@@ -116,6 +116,14 @@ struct Workflow {
 };
 
 const std::vector<Workflow>& workflows();
+
+// checkm8 / pongoOS / Project Sandcastle steps, driven by the dedicated tab.
+// Placeholders: %PONGOCMD% (a raw pongoOS command), %BOOTIMG% (a boot image the
+// user picks), %SANDCASTLE% (a Project Sandcastle image). Built via build_command
+// like any Step, so the same resolver and tool-presence checks apply.
+const std::vector<Step>& pongo_steps();
+const Step* find_step(const std::vector<Step>& steps, const std::string& key);
+
 inline constexpr const char* CONFIRM_PHRASE = "Yes, do as I say";
 
 // Substitute %NAME% placeholders; returns (resolved, missing-names).

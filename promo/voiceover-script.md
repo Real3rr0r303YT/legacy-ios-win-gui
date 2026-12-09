@@ -1,4 +1,4 @@
-# Voiceover script — ~45 seconds
+# Voiceover script — ~52 seconds
 
 Tone: calm, confident, "Apple keynote" cadence. Male or neutral VO. No hype words.
 
@@ -22,18 +22,23 @@ step shows the exact command before it runs. Destructive actions ask you to type
 the words, so nothing happens by accident."
 
 **[0:29–0:37]**
+"A dedicated checkm8 and pongoOS tab handles A7 through A11 devices — pwned DFU,
+raw pongoOS commands, and a one-click picker to boot your own image or a Project
+Sandcastle build."
+
+**[0:37–0:44]**
 "There's a dedicated StikDebug and JIT module too — it inspects your pairing records
 without ever reading your private keys, and tells you the honest truth about what
 Windows can and can't do."
 
-**[0:37–0:42]**
+**[0:44–0:49]**
 "No fake success. If a tool isn't installed, it says so — and points you to the fix."
 
-**[0:42–0:45]**
+**[0:49–0:52]**
 "Legacy iOS Kit for Windows. Free and open source. If it helps you, buy me a coffee —
 buymeacoffee.com/3rr0r303YT."
 
 ---
 
-Total: ~45 s at a measured pace (~150 wpm). Trim scene 4 (StikDebug) first if you
+Total: ~52 s at a measured pace (~150 wpm). Trim the StikDebug scene first if you
 need a 30-second cut.

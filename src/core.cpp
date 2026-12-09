@@ -306,6 +306,7 @@ const std::vector<ToolSpec>& known_tools() {
         {"ipwndfu", "ipwndfu", "checkm8 / limera1n exploit, Python (bridge on Windows)", false},
         {"img4tool", "img4tool", "Inspect / build IMG4 images (bridge on Windows)", false},
         {"pzb", "pzb", "Partial-zip download of IPSW components (bridge on Windows)", false},
+        {"pongoterm", "pongoterm", "pongoOS terminal client: send commands / boot images (bridge on Windows)", false},
     };
     return tools;
 }
@@ -367,6 +368,38 @@ const std::vector<Workflow>& workflows() {
           {"erase", "Erase all content and settings", "Wipe the device. All user data is destroyed and cannot be recovered without a backup.", "idevicebackup2", {"erase", "."}, true, false}}},
     };
     return wfs;
+}
+
+const std::vector<Step>& pongo_steps() {
+    // A7-A11 checkm8 + pongoOS orchestration. Nothing here fakes device state:
+    // each step runs a real external tool and streams its real output, or (when
+    // the tool is absent) build_command reports it as missing with a bridge hint.
+    static const std::vector<Step> steps = {
+        {"pwn", "Enter pwned DFU (checkm8)",
+         "Run the checkm8 exploit on an A7-A11 device already in DFU to reach pwned DFU. "
+         "On Windows this needs a USB bridge (WSL2 + usbipd-win or MSYS2).",
+         "gaster", {"pwn"}, false, false},
+        {"pwn_ipwndfu", "Enter pwned DFU (ipwndfu)",
+         "Alternative checkm8 path using ipwndfu.",
+         "ipwndfu", {"-p"}, false, false},
+        {"pongocmd", "Send pongoOS command",
+         "Send a single command to the pongoOS shell over USB via the pongoOS client.",
+         "pongoterm", {"%PONGOCMD%"}, false, false},
+        {"bootimg", "Boot selected image",
+         "Boot the custom pongoOS boot image / payload you picked.",
+         "pongoterm", {"boot", "%BOOTIMG%"}, false, false},
+        {"sandcastle", "Boot Project Sandcastle image",
+         "Boot a Project Sandcastle (Linux/Android) image through pongoOS. Supported on "
+         "a subset of A7-A11 devices; nothing here guarantees your device boots.",
+         "pongoterm", {"boot", "%SANDCASTLE%"}, false, false},
+    };
+    return steps;
+}
+
+const Step* find_step(const std::vector<Step>& steps, const std::string& key) {
+    for (const Step& s : steps)
+        if (s.key == key) return &s;
+    return nullptr;
 }
 
 std::pair<std::vector<std::string>, std::vector<std::string>>

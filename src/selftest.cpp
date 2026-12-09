@@ -100,6 +100,43 @@ void test_secret_filter() {
     check(!lik::is_secret_key("UDID"), "secret: UDID not a secret");
 }
 
+void test_pongo() {
+    const auto& steps = lik::pongo_steps();
+    check(lik::find_step(steps, "pwn") != nullptr, "pongo: checkm8 pwn step present");
+    check(lik::find_step(steps, "bootimg") != nullptr, "pongo: boot-image step present");
+    check(lik::find_step(steps, "sandcastle") != nullptr, "pongo: sandcastle step present");
+    check(lik::find_step(steps, "nope") == nullptr, "pongo: unknown step not found");
+
+    FakeTools have({"gaster", "pongoterm"});
+    FakeTools none({});
+
+    auto pwn = lik::build_command(*lik::find_step(steps, "pwn"), have, {});
+    check(pwn.ok && pwn.cmd.size() == 2 && pwn.cmd[1] == "pwn", "pongo: checkm8 builds gaster pwn");
+
+    auto boot = lik::build_command(*lik::find_step(steps, "bootimg"), have,
+                                   {{"BOOTIMG", "C:/img/custom.img4"}});
+    check(boot.ok && boot.cmd.size() == 3 && boot.cmd[1] == "boot" &&
+              boot.cmd[2] == "C:/img/custom.img4",
+          "pongo: boot-image builds pongoterm boot <file>");
+
+    auto boot_missing = lik::build_command(*lik::find_step(steps, "bootimg"), have, {});
+    check(!boot_missing.ok && !boot_missing.reason.empty(),
+          "pongo: boot-image without a file reported, not faked");
+
+    auto sand = lik::build_command(*lik::find_step(steps, "sandcastle"), have,
+                                   {{"SANDCASTLE", "C:/sc/sandcastle.img4"}});
+    check(sand.ok && sand.cmd.back() == "C:/sc/sandcastle.img4",
+          "pongo: sandcastle builds with picked image");
+
+    auto cmd = lik::build_command(*lik::find_step(steps, "pongocmd"), have,
+                                  {{"PONGOCMD", "sep auto"}});
+    check(cmd.ok && cmd.cmd.back() == "sep auto", "pongo: raw command passed through");
+
+    auto absent = lik::build_command(*lik::find_step(steps, "pwn"), none, {});
+    check(!absent.ok && absent.reason.find("bridge") != std::string::npos,
+          "pongo: absent exploit tool honestly reports a bridge is needed");
+}
+
 void test_decoys() {
     const std::string before = lik::decoys::diagnostic_log_path();
     check(!before.empty(), "decoy: diagnostic log path resolves");
@@ -131,6 +168,7 @@ int run_selftests(bool verbose) {
     test_build_command();
     test_resolve_args();
     test_secret_filter();
+    test_pongo();
     test_decoys();
     std::cout << "----\n" << g_pass << " passed, " << g_fail << " failed, "
               << (g_pass + g_fail) << " total\n";

@@ -19,9 +19,9 @@ self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
 
 ## Screenshots
 
-| Restore / DFU | StikDebug (JIT) | Tools & Environment |
-|---|---|---|
-| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
+| Restore / DFU | checkm8 / pongoOS | StikDebug (JIT) | Tools & Environment |
+|---|---|---|---|
+| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
 
 Dark Apple/Hackintosh-inspired theme: segmented tabs, a live device badge, a command
 preview before every step, and a filterable live log console.
@@ -42,6 +42,9 @@ preview before every step, and a filterable live log console.
   stdout/stderr streaming.
 - A StikDebug/JIT preparation module for pairing-file generation, inspection and
   export.
+- A dedicated **checkm8 / pongoOS / Project Sandcastle** tab for A7–A11 devices:
+  pwned-DFU orchestration, raw pongoOS commands, a custom boot-image picker, and
+  Project Sandcastle image booting.
 
 **It is not:**
 
@@ -233,8 +236,9 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **27 / 27 passing** — USB/`irecovery` parsers, mode classification,
-command building, the pairing secret-filter, and the decoy tripwire.
+Current status: **37 / 37 passing** — USB/`irecovery` parsers, mode classification,
+command building, the checkm8/pongoOS/Sandcastle command builders, the pairing
+secret-filter, and the decoy tripwire.
 
 ---
 
@@ -269,6 +273,29 @@ This project is not affiliated with Apple Inc. "iOS", "iPadOS" and "iPhone" are
 trademarks of Apple Inc., used here for identification only.
 
 ---
+
+## checkm8, pongoOS & Project Sandcastle
+
+The **checkm8 / pongoOS** tab is for A7–A11 devices (iPhone 5s through iPhone X —
+e.g. iPhone 6/6s and iPhone 7; on A9–A11 this is the iOS 15.x rootful-jailbreak
+context). It keeps the exploit, the pongoOS shell and image booting in one place:
+
+- **Enter pwned DFU (checkm8)** — runs `gaster pwn` (or `ipwndfu -p`) against a
+  device already in DFU, to reach pwned DFU. Nothing fakes the exploit result.
+- **Send pongoOS command** — passes a single command to the pongoOS client
+  (`pongoterm`) and streams its real output.
+- **Boot a custom image** — the button **"Click here and go to your file you want
+  to boot"** opens a file picker; **Boot image** then boots the selected
+  payload/boot image through pongoOS.
+- **Project Sandcastle** — pick a Sandcastle (Linux/Android) image and **Boot
+  Sandcastle** to boot it via pongoOS. Supported on a subset of A7–A11 devices;
+  the tab makes no promise your specific device boots.
+
+On Windows the exploit and pongoOS talk to the device over USB, which needs a
+bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. If `gaster`, `ipwndfu` or
+`pongoterm` is missing, the command preview says so with a bridge hint instead of
+pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
+are covered by the self-tests.
 
 ## Security & safe reversing decoys
 
