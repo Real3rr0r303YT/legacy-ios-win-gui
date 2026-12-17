@@ -378,3 +378,9 @@ If this project is useful to you, you can support its development here:
   upstream toolkit this GUI is a companion to.
 - The libimobiledevice, libirecovery, idevicerestore, futurerestore, gaster,
   ipwndfu and tsschecker projects, whose tools do the actual device work.
+
+## License
+
+Copyright (C) 2026 Real3rr0r303YT
+
+Licensed under the GNU General Public License v3.0 (GPLv3). See [LICENSE](LICENSE).
