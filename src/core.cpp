@@ -403,21 +403,6 @@ const Step* find_step(const std::vector<Step>& steps, const std::string& key) {
     return nullptr;
 }
 
-const std::vector<Step>& altstore_steps() {
-    // One real step: hand the picked .ipa, UDID and Apple ID to AltServer. The UI
-    // adds the Apple ID password to the child argv at launch (redacted in the log),
-    // so it never appears here. When AltServer is absent, build_command reports it
-    // missing with setup guidance - a sideload is never faked.
-    static const std::vector<Step> steps = {
-        {"sideload", "Sideload .ipa with AltServer",
-         "Install the selected .ipa onto the attached device with your Apple ID. "
-         "Pick AltStore.ipa here the first time so AltStore can re-sign apps on-device "
-         "afterwards. Free Apple IDs allow 3 apps and must be re-signed every 7 days.",
-         "altserver", {"-u", "%UDID%", "-a", "%APPLEID%", "%IPA%"}, false, false},
-    };
-    return steps;
-}
-
 std::pair<std::vector<std::string>, std::vector<std::string>>
 resolve_args(const std::vector<std::string>& args,
              const std::map<std::string, std::string>& params) {
@@ -657,21 +642,21 @@ const char* ALTSTORE_GUIDANCE =
     "AltStore sideloading - how it works on Windows\r\n\r\n"
     "AltServer installs an .ipa onto the device with your Apple ID, then the AltStore\r\n"
     "app re-signs your apps on-device before each 7-day certificate expires. Nothing\r\n"
-    "here fakes a successful install: each run launches the real AltServer and streams\r\n"
-    "its output below.\r\n\r\n"
+    "here fakes a successful install: this tab checks the prerequisites and opens\r\n"
+    "AltServer, which does the signing and installing itself.\r\n\r\n"
     "Prerequisites (use \"Check prerequisites\"):\r\n"
     "1. AltServer for Windows - bundle AltServer.exe beside this app or add it to PATH.\r\n"
     "2. iTunes from Apple.com (NOT the Microsoft Store version) for Apple Mobile Device\r\n"
     "   Support, and iCloud from Apple.com for Bonjour.\r\n"
     "3. Connect the device over USB, unlock it and tap \"Trust this computer\".\r\n\r\n"
     "Sideloading:\r\n"
-    "1. Pick the .ipa. The first time, pick AltStore.ipa so AltStore itself is installed.\r\n"
-    "2. Enter your Apple ID e-mail and password. With two-factor auth on, use an\r\n"
-    "   app-specific password from appleid.apple.com. The password is sent only to\r\n"
-    "   AltServer and is redacted from the log; it is never saved.\r\n"
-    "3. Run the sideload and watch the log. On the device, trust the developer profile\r\n"
-    "   under Settings > General > VPN & Device Management.\r\n\r\n"
+    "1. Click \"Open AltServer\". It has no window, only an icon next to the clock.\r\n"
+    "2. Hold Shift, click that icon, choose \"Sideload .ipa\" and pick your device and\r\n"
+    "   the .ipa. To install AltStore itself, click without Shift: \"Install AltStore\".\r\n"
+    "3. Sign in with your Apple ID in the AltServer window. This app never asks for it.\r\n"
+    "4. On the device, trust the developer profile under Settings > General > VPN &\r\n"
+    "   Device Management. iOS 16 and later also need Developer Mode (Privacy & Security).\r\n\r\n"
     "Free Apple IDs: at most 3 sideloaded apps, and each must be re-signed every 7 days\r\n"
-    "(open AltStore on the device, or re-run this with AltServer running).";
+    "(open AltStore on the device while AltServer is running).";
 
 }  // namespace lik

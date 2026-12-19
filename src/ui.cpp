@@ -10,6 +10,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 
 #include <map>
 #include <memory>
@@ -54,8 +55,7 @@ enum {
     IDC_CM8_NOTES = 1250, IDC_CM8_PWN, IDC_CM8_PWN2, IDC_PONGO_CMD, IDC_PONGO_SEND,
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN, IDC_SC_PICK, IDC_SC_EDIT, IDC_SC_RUN,
     IDC_TOOLS_TEXT = 1300, IDC_TOOLS_RESCAN,
-    IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ_BTN, IDC_ALT_PREREQ, IDC_ALT_IPA_PICK,
-    IDC_ALT_IPA_EDIT, IDC_ALT_APPLEID, IDC_ALT_PW, IDC_ALT_SIDELOAD,
+    IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ_BTN, IDC_ALT_PREREQ, IDC_ALT_OPEN,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT,
 };
@@ -96,8 +96,7 @@ struct App {
          pair_list = nullptr, pair_info = nullptr, pair_export = nullptr,
          stik_guide = nullptr;
     HWND alt_notes = nullptr, alt_prereq_btn = nullptr, alt_prereq = nullptr,
-         alt_ipa_pick = nullptr, alt_ipa_edit = nullptr, alt_appleid = nullptr,
-         alt_pw = nullptr, alt_sideload = nullptr;
+         alt_open = nullptr;
     HWND tools_text = nullptr, tools_rescan = nullptr;
     HWND log_filter = nullptr, chk_out = nullptr, chk_err = nullptr, chk_sys = nullptr,
          log_copy = nullptr, log_save = nullptr, log_clear = nullptr, log_edit = nullptr;
@@ -591,29 +590,14 @@ void check_alt_prereqs() {
     set_text(g->alt_prereq, t);
 }
 
-void run_altstore_sideload() {
-    if (g->runner.running()) { log_append({Stream::System, "a command is already running - cancel it first"}); return; }
-    std::string pw = get_text(g->alt_pw);
-    if (pw.empty()) { log_append({Stream::System, "enter your Apple ID password first (use an app-specific password if two-factor auth is on)"}); return; }
-    const Step* s = find_step(altstore_steps(), "sideload");
-    if (!s) return;
-    std::map<std::string, std::string> p = device_params();  // supplies %UDID%
-    p["APPLEID"] = get_text(g->alt_appleid);
-    p["IPA"]     = get_text(g->alt_ipa_edit);
-    auto br = build_command(*s, g->tools, p);
-    if (!br.ok) { log_append({Stream::System, "cannot sideload: " + br.reason}); return; }
-    // Inject -p <password> right after the exe. The password is never logged: the
-    // displayed command shows it redacted, and it never touches the core builder.
-    std::vector<std::string> cmd = br.cmd, shown = br.cmd;
-    cmd.insert(cmd.begin() + 1, {"-p", pw});
-    shown.insert(shown.begin() + 1, {"-p", "****"});
-    log_append({Stream::System, "> " + build_command_line(shown)});
-    EnableWindow(g->cancel, TRUE);
-    g->runner.start(cmd,
-        [](const LogLine& l) {
-            if (g->hwnd) PostMessageA(g->hwnd, WM_APP_LOG, (WPARAM)l.stream, (LPARAM)new std::string(l.text));
-        },
-        [](int rc) { if (g->hwnd) PostMessageA(g->hwnd, WM_APP_DONE, (WPARAM)rc, 0); });
+// AltServer for Windows is a tray app that ignores command-line arguments, so the
+// user picks the .ipa and signs in there; no Apple ID data passes through here.
+void open_altserver() {
+    std::string exe = g->tools.resolve("altserver");
+    if (exe.empty()) { log_append({Stream::System, "AltServer.exe not found - see Check prerequisites"}); return; }
+    auto rc = (INT_PTR)ShellExecuteA(g->hwnd, "open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (rc <= 32) { log_append({Stream::System, "could not open AltServer (error " + std::to_string(rc) + ")"}); return; }
+    log_append({Stream::System, "AltServer opened - hold Shift, click its icon next to the clock and choose Sideload .ipa"});
 }
 
 // ---------------------------------------------------------------- layout
@@ -678,21 +662,13 @@ void layout() {
     MoveWindow(g->pair_export, px + 188, content_top, 160, 28, TRUE);
     MoveWindow(g->pair_list, px, content_top + 34, halfw, 120, TRUE);
     MoveWindow(g->pair_info, px, content_top + 160, halfw, content_bottom - (content_top + 160), TRUE);
-    // page 3 - AltStore sideloading (input rows anchored to the bottom so they
-    // never collide with the log console; the prereq box flexes to fill the gap)
+    // page 3 - AltStore sideloading (the prereq box flexes to fill the gap)
     {
         int y = content_top;
         MoveWindow(g->alt_notes, cx, y, cw, 110, TRUE); y += 120;
-        MoveWindow(g->alt_prereq_btn, cx, y, 180, 28, TRUE); y += 34;
-        int row_h = 30, gap = 10;
-        int r3 = content_bottom - row_h;        // Apple ID / password / sideload
-        int r2 = r3 - row_h - gap;              // .ipa picker + path
-        MoveWindow(g->alt_prereq, cx, y, cw, (r2 - 8) - y, TRUE);
-        MoveWindow(g->alt_ipa_pick, cx, r2, 300, row_h, TRUE);
-        MoveWindow(g->alt_ipa_edit, cx + 310, r2 + 2, cw - 310, 26, TRUE);
-        MoveWindow(g->alt_appleid, cx, r3 + 2, 330, 26, TRUE);
-        MoveWindow(g->alt_pw, cx + 340, r3 + 2, cw - 340 - 160, 26, TRUE);
-        MoveWindow(g->alt_sideload, cx + cw - 150, r3, 150, row_h, TRUE);
+        MoveWindow(g->alt_prereq_btn, cx, y, 180, 28, TRUE);
+        MoveWindow(g->alt_open, cx + 190, y, 180, 28, TRUE); y += 34;
+        MoveWindow(g->alt_prereq, cx, y, cw, content_bottom - y, TRUE);
     }
     // page 4 - Tools & Environment
     MoveWindow(g->tools_rescan, cx, content_top, 140, 28, TRUE);
@@ -821,16 +797,8 @@ void create_controls() {
     set_text(g->alt_notes, ALTSTORE_GUIDANCE);
     g->alt_prereq_btn = make_button("Check prerequisites", IDC_ALT_PREREQ_BTN);
     g->alt_prereq = make_edit_ro(IDC_ALT_PREREQ);
-    g->alt_ipa_pick = make_button("Click here and choose the .ipa to sideload", IDC_ALT_IPA_PICK);
-    g->alt_ipa_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_ALT_IPA_EDIT, WS_EX_CLIENTEDGE);
-    SendMessageA(g->alt_ipa_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no .ipa selected");
-    g->alt_appleid = make("EDIT", "", ES_AUTOHSCROLL, IDC_ALT_APPLEID, WS_EX_CLIENTEDGE);
-    SendMessageA(g->alt_appleid, EM_SETCUEBANNER, TRUE, (LPARAM)L"Apple ID e-mail");
-    g->alt_pw = make("EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD, IDC_ALT_PW, WS_EX_CLIENTEDGE);
-    SendMessageA(g->alt_pw, EM_SETCUEBANNER, TRUE, (LPARAM)L"Apple ID password (not saved)");
-    g->alt_sideload = make_button("Sideload .ipa", IDC_ALT_SIDELOAD);
-    g->page_ctrls[3] = {g->alt_notes, g->alt_prereq_btn, g->alt_prereq, g->alt_ipa_pick,
-                        g->alt_ipa_edit, g->alt_appleid, g->alt_pw, g->alt_sideload};
+    g->alt_open = make_button("Open AltServer", IDC_ALT_OPEN);
+    g->page_ctrls[3] = {g->alt_notes, g->alt_prereq_btn, g->alt_prereq, g->alt_open};
 
     // page 4 - Tools & Environment
     g->tools_rescan = make_button("Re-scan tools", IDC_TOOLS_RESCAN);
@@ -933,8 +901,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_SEG3: show_page(3); return 0;
                 case IDC_SEG4: show_page(4); return 0;
                 case IDC_ALT_PREREQ_BTN: check_alt_prereqs(); return 0;
-                case IDC_ALT_IPA_PICK: browse_into(g->alt_ipa_edit, "iOS app packages\0*.ipa\0All files\0*.*\0"); return 0;
-                case IDC_ALT_SIDELOAD: run_altstore_sideload(); return 0;
+                case IDC_ALT_OPEN: open_altserver(); return 0;
                 case IDC_CM8_PWN: run_pongo_step("pwn"); return 0;
                 case IDC_CM8_PWN2: run_pongo_step("pwn_ipwndfu"); return 0;
                 case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;

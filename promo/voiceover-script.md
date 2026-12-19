@@ -27,8 +27,8 @@ raw pongoOS commands, and a one-click picker to boot your own image or a Project
 Sandcastle build."
 
 **[0:37–0:44]**
-"Sideload your own apps with the AltStore tab — it drives AltServer with your Apple
-ID, checks every prerequisite honestly, and never writes your password to the log."
+"Sideload your own apps with the AltStore tab — it checks every
+prerequisite honestly, opens AltServer, and never asks for your Apple ID."
 
 **[0:44–0:51]**
 "There's a dedicated StikDebug and JIT module too — it inspects your pairing records

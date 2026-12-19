@@ -124,14 +124,6 @@ const std::vector<Workflow>& workflows();
 const std::vector<Step>& pongo_steps();
 const Step* find_step(const std::vector<Step>& steps, const std::string& key);
 
-// AltStore sideloading via AltServer for Windows, driven by the dedicated tab.
-// Placeholders: %UDID% (auto-filled from the device poll), %APPLEID% (the Apple
-// ID e-mail) and %IPA% (the .ipa the user picks). The Apple ID password is never
-// a placeholder here and never passes through build_command or the log: the UI
-// injects it into the child argv at launch and redacts it. Built via build_command
-// like any Step, so the same resolver and tool-presence checks apply.
-const std::vector<Step>& altstore_steps();
-
 inline constexpr const char* CONFIRM_PHRASE = "Yes, do as I say";
 
 // Substitute %NAME% placeholders; returns (resolved, missing-names).

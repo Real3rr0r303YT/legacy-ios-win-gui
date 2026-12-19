@@ -138,35 +138,8 @@ void test_pongo() {
 }
 
 void test_altstore() {
-    const auto& steps = lik::altstore_steps();
-    const lik::Step* s = lik::find_step(steps, "sideload");
-    check(s != nullptr, "altstore: sideload step present");
-    if (!s) return;
-
     FakeTools have({"altserver"});
     FakeTools none({});
-
-    auto ok = lik::build_command(*s, have,
-                                 {{"UDID", "00008030-ABC"}, {"APPLEID", "me@example.com"},
-                                  {"IPA", "C:/apps/AltStore.ipa"}});
-    check(ok.ok && ok.cmd.size() == 6 && ok.cmd[1] == "-u" && ok.cmd[2] == "00008030-ABC" &&
-              ok.cmd[3] == "-a" && ok.cmd[4] == "me@example.com" &&
-              ok.cmd[5] == "C:/apps/AltStore.ipa",
-          "altstore: sideload builds AltServer -u <udid> -a <appleid> <ipa>");
-
-    auto no_ipa = lik::build_command(*s, have,
-                                     {{"UDID", "x"}, {"APPLEID", "me@example.com"}});
-    check(!no_ipa.ok && !no_ipa.reason.empty(), "altstore: missing .ipa reported, not faked");
-
-    auto absent = lik::build_command(*s, none,
-                                     {{"UDID", "x"}, {"APPLEID", "y"}, {"IPA", "z"}});
-    check(!absent.ok && absent.reason.find("altserver") != std::string::npos,
-          "altstore: absent AltServer honestly reported");
-
-    bool no_pw = true;
-    for (const auto& a : ok.cmd)
-        if (a == "-p") no_pw = false;
-    check(no_pw, "altstore: Apple ID password never in the built command");
 
     auto pre_have = lik::check_altstore_prereqs(have);
     auto pre_none = lik::check_altstore_prereqs(none);

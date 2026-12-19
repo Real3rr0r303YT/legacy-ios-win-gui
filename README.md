@@ -46,9 +46,9 @@ preview before every step, and a filterable live log console.
 - A dedicated **checkm8 / pongoOS / Project Sandcastle** tab for A7–A11 devices:
   pwned-DFU orchestration, raw pongoOS commands, a custom boot-image picker, and
   Project Sandcastle image booting.
-- An **AltStore sideloading** tab that drives the real AltServer for Windows to
-  install `.ipa` files with your Apple ID, with an honest prerequisite check and a
-  password that is injected into AltServer at launch and **redacted from the log**.
+- An **AltStore sideloading** tab that checks the prerequisites and opens the real
+  AltServer for Windows, where you pick the `.ipa` and sign in. The kit never asks
+  for your Apple ID.
 
 **It is not:**
 
@@ -242,10 +242,9 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **45 / 45 passing** — USB/`irecovery` parsers, mode classification,
+Current status: **40 / 40 passing** — USB/`irecovery` parsers, mode classification,
 command building, the checkm8/pongoOS/Sandcastle command builders, the AltStore
-sideload builder (incl. a check that the Apple ID password never enters the built
-command), the pairing secret-filter, and the decoy tripwire.
+prerequisite check, the pairing secret-filter, and the decoy tripwire.
 
 ---
 
@@ -306,27 +305,27 @@ are covered by the self-tests.
 
 ## AltStore sideloading
 
-The **AltStore** tab drives [AltServer for Windows](https://altstore.io) to install
-`.ipa` files onto a connected device with your Apple ID. AltServer installs the app;
+The **AltStore** tab prepares and opens [AltServer for Windows](https://altstore.io),
+which installs `.ipa` files onto a connected device with your Apple ID;
 the AltStore app then re-signs your apps on-device before each free-account
 certificate expires (7 days).
 
 - **Check prerequisites** — reports, honestly, whether AltServer, Apple's *Mobile
   Device Support* (from iTunes), *Bonjour* (from iCloud) and a lockdown pairing
   record are present, with setup guidance for whatever is missing.
-- **Click here and choose the .ipa to sideload** — a file picker for the package
-  (pick `AltStore.ipa` the first time so AltStore itself is installed).
-- **Apple ID + password** — the password field is masked; it is **never saved,
-  never part of the command builder, and redacted (`-p ****`) in the log**. It is
-  injected into the AltServer child process only at launch. With two-factor auth
-  on, use an app-specific password from appleid.apple.com.
-- **Sideload .ipa** — runs the real `AltServer -u <udid> -a <appleid> <ipa>` and
-  streams its output. If AltServer is missing, the log says so instead of faking a
-  successful install.
+- **Open AltServer** — starts AltServer, which lives next to the clock and has no
+  window. Hold **Shift**, click its icon and choose **Sideload .ipa**, then pick
+  the device and file and sign in there. If AltServer is missing, the log says so.
 
-Free Apple IDs are limited to 3 sideloaded apps and a 7-day re-sign cycle. The
-command builder lives in `core.cpp` (`altstore_steps()`) and is covered by the
-self-tests.
+AltServer for Windows takes no command-line arguments, so the kit cannot install
+the `.ipa` for you. On the device, trust the profile under *VPN & Device
+Management*; iOS 16 and later also need *Developer Mode*.
+
+> **v2.2.0 users:** that version asks for your Apple ID password and writes it to
+> the log in plain text (the `system` filter is on by default). Do not use its AltStore
+> tab, delete saved logs, and change the password if you entered it there.
+
+Free Apple IDs are limited to 3 sideloaded apps and a 7-day re-sign cycle.
 
 ## Security & safe reversing decoys
 

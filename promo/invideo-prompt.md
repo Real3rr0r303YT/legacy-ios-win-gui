@@ -36,9 +36,9 @@ Structure (use the uploaded screenshots as the app footage):
 5. Reveal screenshot 04 (checkm8/pongoOS). Pan the checkm8 buttons and the
    boot-image picker; click "Click here and go to your file you want to boot".
    Caption: "checkm8 · pongoOS · Project Sandcastle — A7–A11".
-6. Reveal screenshot 05 (AltStore). Pan the prerequisite check, the .ipa picker and
-   the masked password field; click "Sideload .ipa". Caption: "AltStore sideloading ·
-   password redacted from the log".
+6. Reveal screenshot 05 (AltStore). Pan the prerequisite check, then
+   click "Open AltServer". Caption: "AltStore sideloading ·
+   your Apple ID stays in AltServer".
 7. Reveal screenshot 02 (StikDebug/JIT). Caption: "StikDebug / JIT · private keys
    never read".
 8. Reveal screenshot 03 (Tools). Caption: "No fake success — honest tool status".
