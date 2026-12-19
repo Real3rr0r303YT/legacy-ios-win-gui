@@ -12,7 +12,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2")
 # Shared backend sources (UI-agnostic + safe decoys).
 set(CORE_SRC src/core.cpp src/decoys.cpp src/selftest.cpp)
 
-set(WIN_LIBS setupapi comctl32 comdlg32 shell32 ole32 gdi32 user32 dwmapi)
+set(WIN_LIBS setupapi comctl32 comdlg32 shell32 ole32 gdi32 user32 dwmapi uxtheme)
 
 # Statically link the C++ runtime so the exe needs no MinGW DLLs.
 set(STATIC_LINK -static -static-libgcc -static-libstdc++)

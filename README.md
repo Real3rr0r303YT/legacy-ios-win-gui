@@ -20,6 +20,8 @@ self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
 
 ## Screenshots
 
+![Start page](assets/screenshots/00-start.png)
+
 | Restore / DFU | checkm8 / pongoOS | AltStore | StikDebug (JIT) | Tools & Environment |
 |---|---|---|---|---|
 | ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![AltStore](assets/screenshots/05-altstore-sideload.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
@@ -139,6 +141,9 @@ cmake/nomanifest.specs   drops the toolchain's bare default manifest
 
 ## Features
 
+- **Start page** — says in plain words which device is connected and what to do
+  next, offers one button per task, and shows what is installed. **Set up
+  everything** installs whatever is missing.
 - **Device panel** — colour-coded mode badge (Disconnected / Normal / Recovery /
   DFU / PwnDFU) with model, iOS version, ECID, CPID and serial; auto-refresh
   toggle and manual refresh.
@@ -184,11 +189,10 @@ It is kept cleanly separate from the restore/DFU workflows.
 ## Prerequisites
 
 - **Windows 10 or 11.** The app is self-contained — no Python, no runtime DLLs.
-- **Apple USB stack** — install *Apple Devices* (Microsoft Store) or iTunes so
-  Windows can enumerate and pair with the device.
-- **External device tools** — supply the native binaries yourself. Put them on
-  `PATH`, or drop them into a `tools/` folder at the repo root (this folder is
-  git-ignored). The GUI resolves bundled `tools/` first, then `PATH`:
+- **Apple USB stack and device tools** — the installer sets these up, see
+  [Install](#install). To supply your own binaries instead, put them on `PATH` or
+  into a `tools/` folder next to the exe. The GUI looks in `tools/` first, then
+  on `PATH`:
 
   | Tool | Role |
   |---|---|
@@ -211,9 +215,29 @@ It is kept cleanly separate from the restore/DFU workflows.
 
 **Easiest — download the installer.** Grab `legacy-ios-win-gui-setup.exe` from the
 [Releases](https://github.com/Real3rr0r303YT/legacy-ios-win-gui/releases) page and
-run it. It is a per-user install (no admin / UAC), adds a Start-menu shortcut, and
-can be removed from *Apps & features*. The standalone `legacy-ios-win-gui.exe` is
-attached too if you prefer no installer.
+run it. The kit itself is a per-user install with a Start-menu and a desktop shortcut.
+The standalone `legacy-ios-win-gui.exe` has no setup of its own.
+
+The installer then runs `install-deps.ps1`, which asks for admin rights once, skips
+what you already have and installs:
+
+| What | Source |
+|---|---|
+| iTunes (Apple Mobile Device Support, Bonjour), iCloud, AltServer | `winget` |
+| Apple USB driver, if a device is connected and needs it | Windows Update |
+| libimobiledevice tools, `irecovery`, `idevicerestore`, `tsschecker` | GitHub and MSYS2, checked against pinned SHA-256 values |
+| `usbipd-win`, the USB bridge for checkm8 | `winget` |
+
+By continuing you accept the licenses of these packages. You can deselect them on the
+components page, and run the setup again later from the start page of the app.
+
+**checkm8 is only prepared, not finished.** `gaster` and `ipwndfu` have no official
+Windows build, so they are not installed. You need WSL2 with a Linux build of one of
+them, and an A7 to A11 device.
+
+Uninstalling removes the kit and the tools it downloaded. iTunes, iCloud, AltServer and
+usbipd-win stay and can be removed in *Apps & features*. Backups in
+`Documents\Legacy iOS Kit - Windows` stay too.
 
 ## Build from source
 
@@ -242,7 +266,7 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **40 / 40 passing** — USB/`irecovery` parsers, mode classification,
+Current status: **57 / 57 passing** — USB/`irecovery` parsers, mode classification,
 command building, the checkm8/pongoOS/Sandcastle command builders, the AltStore
 prerequisite check, the pairing secret-filter, and the decoy tripwire.
 

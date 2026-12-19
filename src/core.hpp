@@ -168,6 +168,18 @@ extern const char* STIK_GUIDANCE;
 std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools);
 extern const char* ALTSTORE_GUIDANCE;
 
+// What the setup script installs, for the start page.
+std::vector<Prereq> check_setup(const ToolRegistry& tools);
+
+// A7-A11 devices only, judged by ProductType (e.g. "iPhone10,3").
+bool checkm8_capable(const std::string& model);
+
+// Plain-language device status for the start page.
+struct DeviceSummary {
+    std::string title, hint;
+};
+DeviceSummary summarize_device(const DeviceState& d);
+
 // Pure helper exposed for tests: is this plist key a private-key field?
 bool is_secret_key(const std::string& key);
 

@@ -148,6 +148,25 @@ void test_altstore() {
     check(!pre_none[0].ok, "altstore: AltServer prereq fails when absent");
 }
 
+void test_start_page() {
+    for (const char* m : {"iPhone6,1", "iPhone10,6", "iPad4,1", "iPad7,12", "iPod7,1", "iPod9,1"})
+        check(lik::checkm8_capable(m), std::string("start: checkm8 supported on ") + m);
+    for (const char* m : {"iPhone5,1", "iPhone11,2", "iPad8,1", "iPad15,7", "", "AppleTV5,3"})
+        check(!lik::checkm8_capable(m), std::string("start: checkm8 not offered on '") + m + "'");
+
+    lik::DeviceState d;
+    check(lik::summarize_device(d).title == "No device connected", "start: no device");
+    d.mode = lik::Mode::Normal;
+    check(lik::summarize_device(d).hint.find("Trust") != std::string::npos, "start: untrusted device asks for Trust");
+    d.model = "iPad15,7"; d.ios_version = "27.2.1";
+    check(lik::summarize_device(d).title == "iPad connected, version 27.2.1", "start: device named in plain words");
+
+    auto none = lik::check_setup(FakeTools({}));
+    check(!none[0].ok && none[0].detail.find("irecovery") != std::string::npos, "start: missing tools are named");
+    auto all = lik::check_setup(FakeTools({"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore"}));
+    check(all[0].ok && all.size() == 4, "start: complete tools reported");
+}
+
 void test_decoys() {
     const std::string before = lik::decoys::diagnostic_log_path();
     check(!before.empty(), "decoy: diagnostic log path resolves");
@@ -181,6 +200,7 @@ int run_selftests(bool verbose) {
     test_secret_filter();
     test_pongo();
     test_altstore();
+    test_start_page();
     test_decoys();
     std::cout << "----\n" << g_pass << " passed, " << g_fail << " failed, "
               << (g_pass + g_fail) << " total\n";

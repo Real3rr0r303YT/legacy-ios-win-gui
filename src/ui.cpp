@@ -11,6 +11,7 @@
 #include <commdlg.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <uxtheme.h>
 
 #include <map>
 #include <memory>
@@ -47,7 +48,7 @@ const COLORREF COL_BORDER  = RGB(54, 58, 66);
 
 // --------------------------------------------------------------- control ids
 enum {
-    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4,
+    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4, IDC_SEG5,
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_STIK_PREREQ_BTN = 1200, IDC_STIK_PREREQ, IDC_PAIR_REFRESH, IDC_PAIR_LIST,
@@ -58,11 +59,29 @@ enum {
     IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ_BTN, IDC_ALT_PREREQ, IDC_ALT_OPEN,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT,
+    IDC_HOME_TITLE = 1500, IDC_HOME_HINT, IDC_HOME_ASK, IDC_HOME_SETUP_HEAD, IDC_HOME_STATUS,
+    IDC_HOME_SETUP, IDC_HOME_GO0,  // one id per HOME_ACTIONS entry from here on
 };
+
+const int PAGE_COUNT = 6;
+const int PAGE_HOME = 5;  // shown first; the other pages keep their numbers
+
+// Start page buttons: a workflow + step on the Restore page, or another page.
+struct HomeAction { const char* label; const char* workflow; int step; int page; };
+const HomeAction HOME_ACTIONS[] = {
+    {"Install an app (.ipa)", nullptr, 0, 3},
+    {"Back up the device", "userdata", 0, 0},
+    {"Restore or update iOS", "restore", 0, 0},
+    {"Recovery mode", "recovery", 0, 0},
+    {"Save SHSH blobs", "shsh", 1, 0},
+    {"checkm8 (A7 to A11)", nullptr, 0, 1},
+};
+const int HOME_ACTION_COUNT = sizeof(HOME_ACTIONS) / sizeof(HOME_ACTIONS[0]);
 
 const UINT WM_APP_LOG    = WM_APP + 1;  // wParam=Stream, lParam=std::string*
 const UINT WM_APP_DONE   = WM_APP + 2;  // wParam=rc
 const UINT WM_APP_DEVICE = WM_APP + 3;  // lParam=DeviceState*
+const UINT WM_APP_SETUP  = WM_APP + 4;  // wParam=number of failed setup steps
 
 COLORREF mode_color(Mode m) {
     switch (m) {
@@ -80,11 +99,15 @@ struct App {
     HFONT font = nullptr, font_title = nullptr, font_mono = nullptr, font_badge = nullptr;
     HBRUSH br_bg = nullptr, br_panel = nullptr, br_header = nullptr;
 
-    int page = 0;
-    std::vector<HWND> page_ctrls[5];
+    int page = PAGE_HOME;
+    std::vector<HWND> page_ctrls[PAGE_COUNT];
+    std::vector<HWND> log_ctrls;
 
     // controls
-    HWND seg[5] = {};
+    HWND seg[PAGE_COUNT] = {};
+    HWND home_title = nullptr, home_hint = nullptr, home_ask = nullptr, home_setup_head = nullptr,
+         home_status = nullptr, home_setup = nullptr, home_go[HOME_ACTION_COUNT] = {};
+    bool setup_ok = false, setup_running = false;
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
@@ -127,10 +150,13 @@ std::string App::bundled_tools_dir() {
 App* g = nullptr;
 
 // ------------------------------------------------------------------- helpers
-HWND make(const char* cls, const char* text, DWORD style, int id, DWORD exstyle = 0) {
-    HWND h = CreateWindowExA(exstyle, cls, text, WS_CHILD | style, 0, 0, 10, 10,
+HWND make(const char* cls, const char* text, DWORD style, int id) {
+    HWND h = CreateWindowExA(0, cls, text, WS_CHILD | style, 0, 0, 10, 10,
                              g->hwnd, (HMENU)(INT_PTR)id, GetModuleHandleA(nullptr), nullptr);
     SendMessageA(h, WM_SETFONT, (WPARAM)g->font, TRUE);
+    // Dark scroll bars; unthemed check boxes, because themed ones ignore the text colour.
+    if ((style & BS_TYPEMASK) == BS_AUTOCHECKBOX && !lstrcmpiA(cls, "BUTTON")) SetWindowTheme(h, L"", L"");
+    else SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
     return h;
 }
 
@@ -138,11 +164,10 @@ HWND make_label(const char* text, int id) {
     return make("STATIC", text, SS_LEFT | SS_NOPREFIX, id);
 }
 HWND make_edit_ro(int id) {
-    return make("EDIT", "", ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL, id,
-                WS_EX_CLIENTEDGE);
+    return make("EDIT", "", WS_BORDER | ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL, id);
 }
 HWND make_listbox(int id) {
-    return make("LISTBOX", "", LBS_NOTIFY | WS_VSCROLL | LBS_HASSTRINGS, id, WS_EX_CLIENTEDGE);
+    return make("LISTBOX", "", WS_BORDER | LBS_NOTIFY | WS_VSCROLL | LBS_HASSTRINGS, id);
 }
 HWND make_button(const char* text, int id) {
     return make("BUTTON", text, BS_OWNERDRAW, id);
@@ -165,8 +190,8 @@ void draw_button(DRAWITEMSTRUCT* dis) {
     const bool pressed = (dis->itemState & ODS_SELECTED);
     const bool disabled = (dis->itemState & ODS_DISABLED);
 
-    bool primary = (id == IDC_RUN);
-    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG4);
+    bool primary = (id == IDC_RUN) || (id == IDC_HOME_SETUP && !g->setup_ok);
+    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG5);
     bool seg_active = segment && (id - IDC_SEG0 == g->page);
 
     COLORREF fill = COL_PANEL, txt = COL_TEXT;
@@ -600,12 +625,85 @@ void open_altserver() {
     log_append({Stream::System, "AltServer opened - hold Shift, click its icon next to the clock and choose Sideload .ipa"});
 }
 
+// -------------------------------------------------------------- start page
+void set_text_if_changed(HWND h, const std::string& s) {
+    if (get_text(h) != s) set_text(h, s);
+}
+
+void refresh_home() {
+    DeviceSummary s = summarize_device(g->device);
+    set_text_if_changed(g->home_title, s.title);
+    set_text_if_changed(g->home_hint, s.hint);
+
+    std::string t;
+    bool ok = true;
+    for (const auto& r : check_setup(g->tools)) {
+        t += r.name + ": " + (r.ok ? "installed" : "missing") + "\r\n";
+        ok = ok && r.ok;
+    }
+    set_text_if_changed(g->home_status, t);
+    g->setup_ok = ok;
+    set_text_if_changed(g->home_setup, g->setup_running ? "Setup is running..."
+                                       : ok             ? "Run setup again"
+                                                        : "Set up everything");
+    EnableWindow(g->home_setup, !g->setup_running);
+}
+
+// Runs the installer's script with admin rights; it has its own progress window.
+void run_setup() {
+    std::string tools_dir = App::bundled_tools_dir();
+    std::string script = tools_dir.substr(0, tools_dir.size() - 5) + "install-deps.ps1";
+    if (GetFileAttributesA(script.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        MessageBoxA(g->hwnd, "install-deps.ps1 is missing next to this app. Please install the kit again with the installer.",
+                    "Setup", MB_ICONWARNING);
+        return;
+    }
+    char sys[MAX_PATH];
+    GetSystemDirectoryA(sys, MAX_PATH);
+    std::string exe = std::string(sys) + "\\WindowsPowerShell\\v1.0\\powershell.exe";
+    std::string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -ToolsDir \"" + tools_dir + "\" -UsbBridge";
+    SHELLEXECUTEINFOA sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.hwnd = g->hwnd;
+    sei.lpVerb = "runas";
+    sei.lpFile = exe.c_str();
+    sei.lpParameters = args.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExA(&sei) || !sei.hProcess) {
+        log_append({Stream::System, "setup was not started (error " + std::to_string(GetLastError()) + ")"});
+        return;
+    }
+    g->setup_running = true;
+    refresh_home();
+    std::thread([hwnd = g->hwnd, process = sei.hProcess] {
+        WaitForSingleObject(process, INFINITE);
+        DWORD rc = 1;
+        GetExitCodeProcess(process, &rc);
+        CloseHandle(process);
+        PostMessageA(hwnd, WM_APP_SETUP, rc, 0);
+    }).detach();
+}
+
 // ---------------------------------------------------------------- layout
 void show_page(int p) {
     g->page = p;
-    for (int i = 0; i < 5; ++i)
+    for (HWND h : g->log_ctrls) ShowWindow(h, p == PAGE_HOME ? SW_HIDE : SW_SHOW);
+    for (int i = 0; i < PAGE_COUNT; ++i)
         for (HWND h : g->page_ctrls[i]) ShowWindow(h, i == p ? SW_SHOW : SW_HIDE);
-    for (int i = 0; i < 5; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
+    for (int i = 0; i < PAGE_COUNT; ++i) InvalidateRect(g->seg[i], nullptr, TRUE);
+}
+
+void go_home_action(const HomeAction& a) {
+    if (a.workflow) {
+        for (size_t i = 0; i < workflows().size(); ++i)
+            if (workflows()[i].key == a.workflow) SendMessageA(g->wf_list, LB_SETCURSEL, i, 0);
+        refresh_workflow_summary();
+        SendMessageA(g->step_list, LB_SETCURSEL, a.step, 0);
+        refresh_step_detail();
+    }
+    show_page(a.page);
+    if (a.page == 3) check_alt_prereqs();
 }
 
 void layout() {
@@ -620,10 +718,26 @@ void layout() {
     int log_top = H - log_h - pad;
     int content_bottom = log_top - 10;
 
-    int seg_w = 180;
-    for (int i = 0; i < 5; ++i) MoveWindow(g->seg[i], pad + i * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
-
     int cx = pad, cw = W - 2 * pad;
+    int seg_w = (cw - (PAGE_COUNT - 1) * 8) / PAGE_COUNT;
+    for (int i = 0; i < PAGE_COUNT; ++i) {
+        int slot = (i + 1) % PAGE_COUNT;  // the start page comes first
+        MoveWindow(g->seg[i], pad + slot * (seg_w + 8), seg_y, seg_w, seg_h, TRUE);
+    }
+    // start page (no log console, so it may use the full height)
+    {
+        int y = content_top + 10;
+        MoveWindow(g->home_title, cx, y, cw, 34, TRUE); y += 38;
+        MoveWindow(g->home_hint, cx, y, cw, 24, TRUE); y += 48;
+        MoveWindow(g->home_ask, cx, y, cw, 22, TRUE); y += 30;
+        int bw = (cw - 24) / 3, bh = 56;
+        for (int i = 0; i < HOME_ACTION_COUNT; ++i)
+            MoveWindow(g->home_go[i], cx + (i % 3) * (bw + 12), y + (i / 3) * (bh + 12), bw, bh, TRUE);
+        y += 2 * (bh + 12) + 20;
+        MoveWindow(g->home_setup_head, cx, y, cw, 22, TRUE); y += 30;
+        MoveWindow(g->home_status, cx, y, 2 * bw + 12, 88, TRUE);
+        MoveWindow(g->home_setup, cx + 2 * (bw + 12), y, bw, 40, TRUE);
+    }
     // page 0
     int listw = 300;
     MoveWindow(g->wf_list, cx, content_top, listw, content_bottom - content_top, TRUE);
@@ -701,7 +815,7 @@ void paint_header(HDC dc) {
     SelectObject(dc, g->font);
     SetTextColor(dc, COL_SUBTEXT);
     RECT sr = {18, 50, 700, 70};
-    DrawTextA(dc, "Native C++ companion  |  restore, DFU, checkm8 / pongoOS, AltStore, SHSH & StikDebug / JIT", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextA(dc, "Back up, restore and sideload iPhone and iPad from Windows", -1, &sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
     // device badge + fields (right side)
     const DeviceState& d = g->device;
@@ -725,7 +839,6 @@ void paint_header(HDC dc) {
     if (!d.model.empty()) fields += d.model + "   ";
     if (!d.ios_version.empty()) fields += "iOS " + d.ios_version + "   ";
     if (!d.ecid.empty()) fields += "ECID " + d.ecid + "   ";
-    if (!d.udid.empty()) fields += "UDID " + d.udid.substr(0, 12) + "...";
     if (fields.empty() && d.mode == Mode::Disconnected) fields = "No Apple device detected on USB";
     RECT fr = {18, 74, rc.right - 18, 96};
     DrawTextA(dc, fields.c_str(), -1, &fr, DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -739,13 +852,30 @@ void create_controls() {
     g->seg[2] = make_button("StikDebug (JIT)", IDC_SEG2);
     g->seg[3] = make_button("AltStore", IDC_SEG3);
     g->seg[4] = make_button("Tools & Environment", IDC_SEG4);
+    g->seg[PAGE_HOME] = make_button("Start", IDC_SEG5);
     for (HWND h : g->seg) ShowWindow(h, SW_SHOW);
+
+    // start page
+    g->home_title = make_label("", IDC_HOME_TITLE);
+    g->home_hint = make_label("", IDC_HOME_HINT);
+    g->home_ask = make_label("What do you want to do?", IDC_HOME_ASK);
+    g->home_setup_head = make_label("Setup", IDC_HOME_SETUP_HEAD);
+    g->home_status = make_label("", IDC_HOME_STATUS);
+    g->home_setup = make_button("Set up everything", IDC_HOME_SETUP);
+    SendMessageA(g->home_title, WM_SETFONT, (WPARAM)g->font_title, TRUE);
+    for (HWND h : {g->home_ask, g->home_setup_head}) SendMessageA(h, WM_SETFONT, (WPARAM)g->font_badge, TRUE);
+    g->page_ctrls[PAGE_HOME] = {g->home_title, g->home_hint, g->home_ask, g->home_setup_head,
+                                g->home_status, g->home_setup};
+    for (int i = 0; i < HOME_ACTION_COUNT; ++i) {
+        g->home_go[i] = make_button(HOME_ACTIONS[i].label, IDC_HOME_GO0 + i);
+        g->page_ctrls[PAGE_HOME].push_back(g->home_go[i]);
+    }
 
     // page 0
     g->wf_list = make_listbox(IDC_WF_LIST);
     g->wf_summary = make_edit_ro(IDC_WF_SUMMARY);
     g->step_list = make_listbox(IDC_STEP_LIST);
-    g->param_edit = make("EDIT", "", ES_AUTOHSCROLL, IDC_PARAM_EDIT, WS_EX_CLIENTEDGE);
+    g->param_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL, IDC_PARAM_EDIT);
     g->browse = make_button("Browse IPSW", IDC_BROWSE);
     g->run = make_button("Run step", IDC_RUN);
     g->cancel = make_button("Cancel running", IDC_CANCEL_RUN);
@@ -766,15 +896,15 @@ void create_controls() {
         "each button runs a real tool and streams its output to the log below.");
     g->cm8_pwn  = make_button("Enter pwned DFU (checkm8)", IDC_CM8_PWN);
     g->cm8_pwn2 = make_button("checkm8 via ipwndfu", IDC_CM8_PWN2);
-    g->pongo_cmd = make("EDIT", "", ES_AUTOHSCROLL, IDC_PONGO_CMD, WS_EX_CLIENTEDGE);
+    g->pongo_cmd = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL, IDC_PONGO_CMD);
     SendMessageA(g->pongo_cmd, EM_SETCUEBANNER, TRUE, (LPARAM)L"pongoOS command, e.g. sep auto");
     g->pongo_send = make_button("Send pongoOS command", IDC_PONGO_SEND);
     g->boot_pick = make_button("Click here and go to your file you want to boot", IDC_BOOT_PICK);
-    g->boot_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT, WS_EX_CLIENTEDGE);
+    g->boot_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT);
     SendMessageA(g->boot_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no boot image selected");
     g->boot_run = make_button("Boot image", IDC_BOOT_RUN);
     g->sc_pick = make_button("Load Project Sandcastle image...", IDC_SC_PICK);
-    g->sc_edit = make("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, IDC_SC_EDIT, WS_EX_CLIENTEDGE);
+    g->sc_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_SC_EDIT);
     SendMessageA(g->sc_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L"no Sandcastle image selected");
     g->sc_run = make_button("Boot Sandcastle", IDC_SC_RUN);
     g->page_ctrls[1] = {g->cm8_notes, g->cm8_pwn, g->cm8_pwn2, g->pongo_cmd, g->pongo_send,
@@ -806,7 +936,7 @@ void create_controls() {
     g->page_ctrls[4] = {g->tools_rescan, g->tools_text};
 
     // log console
-    g->log_filter = make("EDIT", "", ES_AUTOHSCROLL, IDC_LOG_FILTER, WS_EX_CLIENTEDGE);
+    g->log_filter = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL, IDC_LOG_FILTER);
     SendMessageA(g->log_filter, EM_SETCUEBANNER, TRUE, (LPARAM)L"filter log...");
     g->chk_out = make("BUTTON", "stdout", BS_AUTOCHECKBOX, IDC_CHK_OUT);
     g->chk_err = make("BUTTON", "stderr", BS_AUTOCHECKBOX, IDC_CHK_ERR);
@@ -815,16 +945,16 @@ void create_controls() {
     g->log_copy = make_button("Copy", IDC_LOG_COPY);
     g->log_save = make_button("Save...", IDC_LOG_SAVE);
     g->log_clear = make_button("Clear", IDC_LOG_CLEAR);
-    g->log_edit = make("EDIT", "", ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_HSCROLL, IDC_LOG_EDIT, WS_EX_CLIENTEDGE);
+    g->log_edit = make("EDIT", "", WS_BORDER | ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_HSCROLL, IDC_LOG_EDIT);
     SendMessageA(g->log_edit, WM_SETFONT, (WPARAM)g->font_mono, TRUE);
-    for (HWND h : {g->log_filter, g->chk_out, g->chk_err, g->chk_sys, g->log_copy, g->log_save, g->log_clear, g->log_edit})
-        ShowWindow(h, SW_SHOW);
+    g->log_ctrls = {g->log_filter, g->chk_out, g->chk_err, g->chk_sys, g->log_copy, g->log_save, g->log_clear, g->log_edit};
 
     EnableWindow(g->run, FALSE);
     EnableWindow(g->cancel, FALSE);
     refresh_tools();
-    log_append({Stream::System, "ready - select a workflow, or open the checkm8 / pongoOS, AltStore, StikDebug or Tools tab"});
-    show_page(0);
+    log_append({Stream::System, "ready"});
+    refresh_home();
+    show_page(PAGE_HOME);
 }
 
 // ---------------------------------------------------------------- wndproc
@@ -864,7 +994,13 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             EndPaint(h, &ps);
             return 0;
         }
-        case WM_CTLCOLORSTATIC: return set_ctl_colors((HDC)w, false);
+        case WM_CTLCOLORSTATIC: {
+            int id = GetDlgCtrlID((HWND)l);
+            if (id < IDC_HOME_TITLE || id > IDC_HOME_STATUS) return set_ctl_colors((HDC)w, false);
+            SetBkColor((HDC)w, COL_BG);
+            SetTextColor((HDC)w, id == IDC_HOME_HINT || id == IDC_HOME_STATUS ? COL_SUBTEXT : COL_TEXT);
+            return (LRESULT)g->br_bg;
+        }
         case WM_CTLCOLOREDIT:   return set_ctl_colors((HDC)w, false);
         case WM_CTLCOLORLISTBOX:return set_ctl_colors((HDC)w, true);
         case WM_CTLCOLORBTN:    return set_ctl_colors((HDC)w, false);
@@ -890,16 +1026,30 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             RECT hr; GetClientRect(h, &hr); hr.bottom = 104;
             InvalidateRect(h, &hr, FALSE);
             if (g->page == 0) refresh_step_detail();
+            if (g->page == PAGE_HOME) refresh_home();
+            return 0;
+        }
+        case WM_APP_SETUP: {
+            g->setup_running = false;
+            log_append({Stream::System, w == 0 ? "setup finished" : "setup finished with errors"});
+            refresh_home();
+            refresh_tools();
             return 0;
         }
         case WM_COMMAND: {
             int id = LOWORD(w), code = HIWORD(w);
+            if (id >= IDC_HOME_GO0 && id < IDC_HOME_GO0 + HOME_ACTION_COUNT) {
+                go_home_action(HOME_ACTIONS[id - IDC_HOME_GO0]);
+                return 0;
+            }
             switch (id) {
                 case IDC_SEG0: show_page(0); return 0;
                 case IDC_SEG1: show_page(1); return 0;
                 case IDC_SEG2: show_page(2); return 0;
                 case IDC_SEG3: show_page(3); return 0;
                 case IDC_SEG4: show_page(4); return 0;
+                case IDC_SEG5: refresh_home(); show_page(PAGE_HOME); return 0;
+                case IDC_HOME_SETUP: run_setup(); return 0;
                 case IDC_ALT_PREREQ_BTN: check_alt_prereqs(); return 0;
                 case IDC_ALT_OPEN: open_altserver(); return 0;
                 case IDC_CM8_PWN: run_pongo_step("pwn"); return 0;

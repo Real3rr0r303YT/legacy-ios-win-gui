@@ -20,8 +20,9 @@ primitives). Date: 2026-12-09. Re-run for the v2.2.0 AltStore sideloading module
 | AltStore sideloading tab | **Fixed after v2.2.0.** In v2.2.0 the tab passed the Apple ID password to AltServer as `-p <password>`, and `ProcessRunner::run` logged that raw command line, so the password appeared in the log (the `system` filter is on by default) and in anything copied or saved from it. It was also readable in the AltServer process command line. An earlier version of this audit wrongly called this safe. The tab now has no Apple ID or password field and only opens AltServer. |
 | Destructive actions | Gated behind a typed confirmation phrase (`Yes, do as I say`) plus a command preview. |
 | Pairing records (StikDebug/JIT) | Inspected without decoding any private-key field (`is_secret_key` skips their values); export is a plain file copy. Private keys are never read or logged. |
-| Privilege level | `asInvoker` manifest — no elevation requested. |
-| Runtime dependencies | Statically linked; imports only system DLLs (kernel32, user32, gdi32, comctl32, comdlg32, shell32, ole32, setupapi, dwmapi, msvcrt). |
+| Privilege level | The app has an `asInvoker` manifest. Only the setup script (`install-deps.ps1`, started by the installer or by "Set up everything") asks for admin rights, through the normal Windows prompt. It lies in the per-user install folder, so anything already running as that user could change it before it is elevated. |
+| Setup downloads | Apple packages, AltServer and usbipd-win come through `winget`, the Apple driver through Windows Update. The device tools are checked against SHA-256 values pinned in the script and rejected on a mismatch. |
+| Runtime dependencies | Statically linked; imports only system DLLs (kernel32, user32, gdi32, comctl32, comdlg32, shell32, ole32, setupapi, dwmapi, uxtheme, msvcrt). |
 | Assistant / AI traces | **None** across sources, docs, resources, and build files. |
 
 ## Trust model / caveats (by design, not defects)
@@ -30,6 +31,6 @@ primitives). Date: 2026-12-09. Re-run for the v2.2.0 AltStore sideloading module
   model as the upstream Legacy-iOS-Kit CLI. Obtain tools from trusted sources.
 - The decoy diagnostic log lives at
   `%LOCALAPPDATA%\legacy-ios-win-gui\diagnostics.log` and contains no sensitive data.
-- Self-tests: 40/40 passing (`lik-selftest.exe`), including the pairing secret-filter,
+- Self-tests: 57/57 passing (`lik-selftest.exe`), including the pairing secret-filter,
   the checkm8/pongoOS/Sandcastle command builders, the AltStore
   prerequisite check, and the decoy tripwire checks.

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -331,6 +332,15 @@ std::string ToolRegistry::resolve(const std::string& key) const {
             if (fs::is_regular_file(p, ec)) return p.string();
         }
     }
+    // The AltServer installer does not add itself to PATH.
+    if (key == "altserver") {
+        for (const char* var : {"ProgramFiles(x86)", "ProgramFiles"}) {
+            const char* pf = std::getenv(var);
+            if (!pf) continue;
+            fs::path p = fs::path(pf) / "AltServer" / "AltServer.exe";
+            if (fs::is_regular_file(p, ec)) return p.string();
+        }
+    }
     const char* path_env = std::getenv("PATH");
     if (!path_env) return "";
     std::stringstream ss(path_env);
@@ -608,7 +618,7 @@ std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools) {
 
     std::string alt = tools.resolve("altserver");
     out.push_back({"AltServer", !alt.empty(),
-                   alt.empty() ? "AltServer.exe not found - install AltServer for Windows (bundle it next to this app or add it to PATH)"
+                   alt.empty() ? "AltServer.exe not found - use Set up everything on the start page"
                                : alt});
 
     const char* cpf = std::getenv("CommonProgramFiles");
@@ -638,6 +648,49 @@ std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools) {
     return out;
 }
 
+std::vector<Prereq> check_setup(const ToolRegistry& tools) {
+    std::string missing;
+    for (const char* key : {"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore"})
+        if (!tools.present(key)) missing += (missing.empty() ? "" : ", ") + std::string(key);
+    std::vector<Prereq> out{{"Device tools", missing.empty(), missing}};
+    for (const auto& r : check_altstore_prereqs(tools))
+        if (r.name != "Paired device") out.push_back(r);
+    return out;
+}
+
+bool checkm8_capable(const std::string& model) {
+    int major = 0, lo = 0, hi = -1;
+    if (std::sscanf(model.c_str(), "iPhone%d,", &major) == 1)    { lo = 6; hi = 10; }
+    else if (std::sscanf(model.c_str(), "iPad%d,", &major) == 1) { lo = 4; hi = 7; }
+    else if (std::sscanf(model.c_str(), "iPod%d,", &major) == 1) { lo = 7; hi = 9; }
+    return major >= lo && major <= hi;
+}
+
+DeviceSummary summarize_device(const DeviceState& d) {
+    switch (d.mode) {
+        case Mode::Normal: {
+            if (d.model.empty())
+                return {"Device found, but not readable yet",
+                        "Unlock it and tap \"Trust\". If nothing changes, run the setup below."};
+            std::string kind = d.model.substr(0, d.model.find_first_of("0123456789"));
+            return {kind + " connected" + (d.ios_version.empty() ? "" : ", version " + d.ios_version),
+                    checkm8_capable(d.model)
+                        ? "Ready. This model has a chip that checkm8 supports."
+                        : "Ready. checkm8 does not work on this model, it needs an A7 to A11 chip."};
+        }
+        case Mode::Recovery:
+            return {"Device is in recovery mode",
+                    "You can restore it now. To start it normally, choose Recovery mode, then Exit Recovery."};
+        case Mode::DFU:
+            return {"Device is in DFU mode", "The screen stays black, that is normal."};
+        case Mode::PwnDFU:
+            return {"Device is in pwned DFU mode", "checkm8 worked. Do not unplug the device."};
+        default:
+            return {"No device connected",
+                    "Connect your iPhone or iPad with a USB cable, unlock it and tap \"Trust\"."};
+    }
+}
+
 const char* ALTSTORE_GUIDANCE =
     "AltStore sideloading - how it works on Windows\r\n\r\n"
     "AltServer installs an .ipa onto the device with your Apple ID, then the AltStore\r\n"
@@ -645,7 +698,7 @@ const char* ALTSTORE_GUIDANCE =
     "here fakes a successful install: this tab checks the prerequisites and opens\r\n"
     "AltServer, which does the signing and installing itself.\r\n\r\n"
     "Prerequisites (use \"Check prerequisites\"):\r\n"
-    "1. AltServer for Windows - bundle AltServer.exe beside this app or add it to PATH.\r\n"
+    "1. AltServer for Windows - \"Set up everything\" on the start page installs it.\r\n"
     "2. iTunes from Apple.com (NOT the Microsoft Store version) for Apple Mobile Device\r\n"
     "   Support, and iCloud from Apple.com for Bonjour.\r\n"
     "3. Connect the device over USB, unlock it and tap \"Trust this computer\".\r\n\r\n"
