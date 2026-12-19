@@ -31,6 +31,6 @@ primitives). Date: 2026-12-09. Re-run for the v2.2.0 AltStore sideloading module
   model as the upstream Legacy-iOS-Kit CLI. Obtain tools from trusted sources.
 - The decoy diagnostic log lives at
   `%LOCALAPPDATA%\legacy-ios-win-gui\diagnostics.log` and contains no sensitive data.
-- Self-tests: 57/57 passing (`lik-selftest.exe`), including the pairing secret-filter,
+- Self-tests: 65/65 passing (`lik-selftest.exe`), including the pairing secret-filter,
   the checkm8/pongoOS/Sandcastle command builders, the AltStore
   prerequisite check, and the decoy tripwire checks.

@@ -10,7 +10,7 @@ endif()
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
 
 # Shared backend sources (UI-agnostic + safe decoys).
-set(CORE_SRC src/core.cpp src/decoys.cpp src/selftest.cpp)
+set(CORE_SRC src/core.cpp src/i18n.cpp src/decoys.cpp src/selftest.cpp)
 
 set(WIN_LIBS setupapi comctl32 comdlg32 shell32 ole32 gdi32 user32 dwmapi uxtheme)
 
@@ -32,3 +32,6 @@ add_executable(lik-selftest
     src/selftest_main.cpp ${CORE_SRC})
 target_link_libraries(lik-selftest PRIVATE ${WIN_LIBS})
 target_link_options(lik-selftest PRIVATE ${STATIC_LINK})
+
+# The resource compiler does not report the manifest as a dependency.
+set_source_files_properties(src/resource.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/app.manifest")

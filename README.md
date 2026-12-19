@@ -3,7 +3,7 @@
 A native Windows desktop front-end for the device workflows orchestrated by
 [LukeZGD/Legacy-iOS-Kit](https://github.com/LukeZGD/Legacy-iOS-Kit) — restoring,
 downgrading, exploiting (checkm8/limera1n) and jailbreaking legacy iOS/iPadOS
-devices — plus a dedicated **AltStore sideloading** tab and a **StikDebug (JIT)**
+devices — plus an **Install apps** page (AltStore sideloading) and a **JIT** (StikDebug)
 preparation module for iOS 17.4+.
 
 Legacy-iOS-Kit itself is a single large Bash script (`restore.sh`) that runs on
@@ -22,12 +22,16 @@ self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
 
 ![Start page](assets/screenshots/00-start.png)
 
-| Restore / DFU | checkm8 / pongoOS | AltStore | StikDebug (JIT) | Tools & Environment |
+| Backup & restore | checkm8 | Install apps | JIT | Tools |
 |---|---|---|---|---|
 | ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![AltStore](assets/screenshots/05-altstore-sideload.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
 
-Dark Apple/Hackintosh-inspired theme: segmented tabs, a live device badge, a command
-preview before every step, and a filterable live log console.
+The same start page in German, Turkish, French and Russian:
+
+![Start page in four languages](assets/screenshots/06-languages.png)
+
+Dark theme, a live device badge, a command preview before every step, and one plain
+sentence about the result. The technical log opens with **Show details**.
 
 ---
 
@@ -39,16 +43,17 @@ preview before every step, and a filterable live log console.
   threads, so a slow or hung device operation never freezes the window.
 - Real USB device detection and live mode polling (Normal / Recovery / DFU /
   PwnDFU).
+- **Twelve languages**, switched at the top right without a restart.
 - Step-by-step workflow selection with **typed confirmation** before any
   destructive or irreversible action.
 - A filterable, copyable, saveable **live log console** fed by real
   stdout/stderr streaming.
 - A StikDebug/JIT preparation module for pairing-file generation, inspection and
   export.
-- A dedicated **checkm8 / pongoOS / Project Sandcastle** tab for A7–A11 devices:
+- A dedicated **checkm8 / pongoOS / Project Sandcastle** page for A7–A11 devices:
   pwned-DFU orchestration, raw pongoOS commands, a custom boot-image picker, and
   Project Sandcastle image booting.
-- An **AltStore sideloading** tab that checks the prerequisites and opens the real
+- An **Install apps** page that checks the prerequisites and opens the real
   AltServer for Windows, where you pick the `.ipa` and sign in. The kit never asks
   for your Apple ID.
 
@@ -73,7 +78,7 @@ preview before every step, and a filterable live log console.
 | `idevicerestore`, `futurerestore` | ⚠️ bridge | Best run via MSYS2/MinGW or WSL2 with USB passthrough. |
 | `gaster`, `ipwndfu` (checkm8/limera1n) | ⚠️ bridge | checkm8 needs low-level USB/DFU access; practically Linux-side (WSL2 + `usbipd-win`, or a Linux box). |
 
-The **Tools & Environment** tab shows, live, which tools resolved on your machine
+The **Tools** page shows, live, which tools resolved on your machine
 and whether each is native-Windows or needs a bridge. Nothing is faked: if a tool
 is missing, the matching workflow step reports exactly that instead of pretending
 to work.
@@ -122,8 +127,10 @@ src/
                          USB enumeration, ToolRegistry, the Workflow/Step model
                          distilled from restore.sh, and StikDebug pairing inspect/
                          export (never reads private keys)
-  ui.cpp                 Win32 GUI: one top-level window, segmented tabs, device
-                         header, log console; marshals worker output via PostMessage
+  ui.cpp                 Win32 GUI: one top-level window, pages, device header,
+                         language menu, log; marshals worker output via PostMessage
+  i18n.hpp / i18n.cpp    the translation table: one row per text, one column per
+                         language; the English text is the key
   main.cpp               WinMain + `--selftest` dispatch
   selftest.cpp           assert-based unit tests (own console target: lik-selftest)
   decoys.hpp / .cpp      safe reversing tripwires (local diagnostic log only)
@@ -144,20 +151,22 @@ cmake/nomanifest.specs   drops the toolchain's bare default manifest
 - **Start page** — says in plain words which device is connected and what to do
   next, offers one button per task, and shows what is installed. **Set up
   everything** installs whatever is missing.
-- **Device panel** — colour-coded mode badge (Disconnected / Normal / Recovery /
-  DFU / PwnDFU) with model, iOS version, ECID, CPID and serial; auto-refresh
-  toggle and manual refresh.
-- **Workflows tab** — Inspect, Recovery mode, checkm8 PwnDFU, Save SHSH,
-  Restore/downgrade (destructive), and User data backup/erase (destructive).
-  Manual steps (e.g. entering DFU by button combination) show instructions and
-  run nothing; tool steps build their argv and stream output live.
+- **Device badge** — shows the mode (normal, recovery, DFU, pwned DFU), the model and
+  the iOS version; updates by itself.
+- **Languages** — English, German, Turkish, French, Russian, Spanish, Italian,
+  Portuguese, Dutch, Polish, Ukrainian and Simplified Chinese. The app starts in the
+  language of Windows or the one chosen in the installer. Output of the device tools
+  and the window of the setup script stay English.
+- **Backup & restore** — check the device, recovery mode, checkm8, save SHSH blobs,
+  restore iOS (erases data), and backup or erase. Steps done by hand (such as entering
+  DFU mode) show instructions and run nothing.
 - **Typed confirmation** — destructive steps require typing the exact phrase
   `Yes, do as I say` and show the full command before running.
-- **Live log console** — per-stream colouring (stdout/stderr/system), substring
-  filter, stream toggles, autoscroll, copy and save.
-- **AltStore tab** — `.ipa` sideloading via AltServer for Windows; see below.
-- **StikDebug (JIT) tab** — see below.
-- **Tools & Environment tab** — live presence/resolution table.
+- **Result line and details** — one sentence says whether a step worked. The log with
+  search, filters, copy and save opens on request, and by itself after a failure.
+- **Install apps** — `.ipa` sideloading via AltServer for Windows; see below.
+- **JIT** — see below.
+- **Tools** — shows what each tool does and whether it was found.
 
 ---
 
@@ -169,18 +178,13 @@ trigger happens on the device, not on the PC — so this module prepares the
 pairing material and guides you, and deliberately does **not** fake a one-click
 USB JIT trigger.
 
-The tab lets you:
+The **JIT** page lets you:
 
-1. **Check prerequisites** — Apple Lockdown folder, `idevicepair`, `iproxy`, and
-   the iOS 17.4+ requirement.
-2. **List pairing records** from `%ProgramData%\Apple\Lockdown` (or any folder
-   you browse to).
-3. **Inspect** a record — shows UDID, HostID, SystemBUID and whether
-   certificates/private keys are present. **Private keys are never read into the
-   UI or logs** — only their presence is reported.
-4. **Export** a record as a `.mobiledevicepairing` file to hand to StikDebug,
-   with a clear warning that the file embeds your host's private key and should
-   be treated as a credential.
+1. **Show devices** — lists the pairing files in `%ProgramData%\Apple\Lockdown`.
+2. **Look at one** — shows the UDID and whether a private key is present. **Private
+   keys are never read into the UI or logs.**
+3. **Export file** — saves it as a `.mobiledevicepairing` file for StikDebug. The file
+   contains your PC's private key, so treat it as a password.
 
 It is kept cleanly separate from the restore/DFU workflows.
 
@@ -266,27 +270,27 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **57 / 57 passing** — USB/`irecovery` parsers, mode classification,
+Current status: **65 / 65 passing** — USB/`irecovery` parsers, mode classification,
 command building, the checkm8/pongoOS/Sandcastle command builders, the AltStore
-prerequisite check, the pairing secret-filter, and the decoy tripwire.
+prerequisite check, the pairing secret-filter, complete translations in
+every language, and the decoy tripwire.
 
 ---
 
 ## Troubleshooting
 
-- **Device panel stays "Disconnected".** Install the Apple USB stack (Apple
+- **The badge stays "Not connected".** Install the Apple USB stack (Apple
   Devices / iTunes), use a data-capable cable and a rear USB port, and unlock
   the device. For Recovery/DFU, the device screen is expected to be black.
-- **A workflow step says "tool not found".** The tool is not on `PATH` or in
-  `tools/`. Check the Tools & Environment tab; if it is marked *bridge*, run it
-  via MSYS2/MinGW or WSL2 instead.
+- **A step says "is not installed".** Use **Set up everything** on the start page.
+  If the text says there is no official Windows version, run the tool via WSL2.
 - **checkm8/DFU won't work on Windows.** Low-level DFU access is unreliable on
   native Windows. Use WSL2 with `usbipd-win` to attach the device to Linux, or a
   Linux machine.
 - **"Trust this computer" never appears.** Unlock the device first; try another
   cable/port; reinstall the Apple USB drivers.
-- **StikDebug: no pairing records listed.** Pair once (`idevicepair pair`) after
-  trusting the computer, then Rescan.
+- **StikDebug: no device listed.** Unlock the device, tap *Trust*, then click
+  **Show devices**.
 
 ---
 
@@ -306,40 +310,39 @@ trademarks of Apple Inc., used here for identification only.
 
 ## checkm8, pongoOS & Project Sandcastle
 
-The **checkm8 / pongoOS** tab is for A7–A11 devices (iPhone 5s through iPhone X —
+The **checkm8** page is for A7–A11 devices (iPhone 5s through iPhone X —
 e.g. iPhone 6/6s and iPhone 7; on A9–A11 this is the iOS 15.x rootful-jailbreak
 context). It keeps the exploit, the pongoOS shell and image booting in one place:
 
-- **Enter pwned DFU (checkm8)** — runs `gaster pwn` (or `ipwndfu -p`) against a
+- **Run checkm8** — runs `gaster pwn` (or `ipwndfu -p`) against a
   device already in DFU, to reach pwned DFU. Nothing fakes the exploit result.
-- **Send pongoOS command** — passes a single command to the pongoOS client
+- **Send command** — passes a single command to the pongoOS client
   (`pongoterm`) and streams its real output.
 - **Boot a custom image** — the button **"Click here and go to your file you want
-  to boot"** opens a file picker; **Boot image** then boots the selected
+  to boot"** opens a file picker; **Boot** then boots the selected
   payload/boot image through pongoOS.
-- **Project Sandcastle** — pick a Sandcastle (Linux/Android) image and **Boot
-  Sandcastle** to boot it via pongoOS. Supported on a subset of A7–A11 devices;
-  the tab makes no promise your specific device boots.
+- **Project Sandcastle** — pick a Sandcastle (Linux/Android) image and click
+  **Boot** to boot it via pongoOS. Supported on a subset of A7–A11 devices;
+  the app makes no promise your specific device boots.
 
 On Windows the exploit and pongoOS talk to the device over USB, which needs a
 bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. If `gaster`, `ipwndfu` or
-`pongoterm` is missing, the command preview says so with a bridge hint instead of
-pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
+`pongoterm` is missing, the app says so instead of pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
 are covered by the self-tests.
 
 ## AltStore sideloading
 
-The **AltStore** tab prepares and opens [AltServer for Windows](https://altstore.io),
+The **Install apps** page prepares and opens [AltServer for Windows](https://altstore.io),
 which installs `.ipa` files onto a connected device with your Apple ID;
 the AltStore app then re-signs your apps on-device before each free-account
 certificate expires (7 days).
 
-- **Check prerequisites** — reports, honestly, whether AltServer, Apple's *Mobile
+- **Status** — shows, each time you open the page, whether AltServer, Apple's *Mobile
   Device Support* (from iTunes), *Bonjour* (from iCloud) and a lockdown pairing
-  record are present, with setup guidance for whatever is missing.
+  record are present.
 - **Open AltServer** — starts AltServer, which lives next to the clock and has no
   window. Hold **Shift**, click its icon and choose **Sideload .ipa**, then pick
-  the device and file and sign in there. If AltServer is missing, the log says so.
+  the device and file and sign in there. If AltServer is missing, the app says so.
 
 AltServer for Windows takes no command-line arguments, so the kit cannot install
 the `.ipa` for you. On the device, trust the profile under *VPN & Device

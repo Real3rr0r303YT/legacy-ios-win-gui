@@ -1,5 +1,6 @@
 // Core backend for legacy-ios-win-gui (native C++).
 //
+// Texts are English and double as translation keys (see i18n.hpp).
 // Everything here is UI-agnostic: pure parsers plus Win32 helpers for process
 // execution, USB enumeration and pairing-record inspection. No window code
 // lives in this layer, so a hung device command can never block the GUI.
@@ -111,7 +112,7 @@ struct Step {
 };
 
 struct Workflow {
-    std::string key, name, summary, device_scope;
+    std::string key, name, summary;
     std::vector<Step> steps;
 };
 
@@ -158,15 +159,12 @@ struct Prereq {
     bool ok;
     std::string detail;
 };
-std::vector<Prereq> check_prerequisites(const ToolRegistry& tools);
-extern const char* STIK_GUIDANCE;
 
 // AltStore sideloading prerequisites: AltServer, Apple's Mobile Device Support
 // (from iTunes) and Bonjour, plus at least one lockdown pairing record. Tool
 // presence comes from the registry; the Apple components are detected by their
 // standard install paths.
 std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools);
-extern const char* ALTSTORE_GUIDANCE;
 
 // What the setup script installs, for the start page.
 std::vector<Prereq> check_setup(const ToolRegistry& tools);
