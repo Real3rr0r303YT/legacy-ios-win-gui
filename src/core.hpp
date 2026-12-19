@@ -157,6 +157,9 @@ struct Prereq {
 // standard install paths.
 std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools);
 
+// True if a program with this file name ("AltServer.exe") is running.
+bool process_running(const std::string& exe_name);
+
 // What the setup script installs, for the start page.
 std::vector<Prereq> check_setup(const ToolRegistry& tools);
 

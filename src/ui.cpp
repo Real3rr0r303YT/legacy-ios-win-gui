@@ -774,9 +774,11 @@ void check_alt_prereqs() {
 void open_altserver() {
     std::string exe = g->tools.resolve("altserver");
     if (exe.empty()) { set_status(T("{0} is not installed. Use \"Set up everything\" on the start page.", {"AltServer"})); return; }
-    auto rc = (INT_PTR)ShellExecuteA(g->hwnd, "open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    set_status(T(rc > 32 ? "AltServer is open. Hold Shift and click its icon next to the clock."
-                         : "AltServer could not be opened."));
+    // AltServer does not stop a second copy of itself.
+    const bool open = process_running("AltServer.exe") ||
+        (INT_PTR)ShellExecuteA(g->hwnd, "open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL) > 32;
+    set_status(T(open ? "AltServer is open. Hold Shift and click its icon next to the clock."
+                       : "AltServer could not be opened."));
 }
 
 // -------------------------------------------------------------- start page

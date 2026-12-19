@@ -354,10 +354,10 @@ certificate expires (7 days).
 - **Status** — shows, each time you open the page, whether AltServer, Apple's *Mobile
   Device Support* (from iTunes), *Bonjour* (from iCloud) and a lockdown pairing
   record are present.
-- **Open AltServer** — starts AltServer, which lives next to the clock and has no
-  window. Hold **Shift**, click its icon and choose **Sideload .ipa**, then pick
-  the device and file and sign in there. If a program is missing, the same button
-  says **Set up everything** and installs it.
+- **Open AltServer** — starts AltServer unless it already runs. It lives next to the
+  clock and has no window. Hold **Shift**, click its icon and choose
+  **Sideload .ipa**, then pick the device and file and sign in there. If a program
+  is missing, the same button says **Set up everything** and installs it.
 
 AltServer for Windows takes no command-line arguments, so the kit cannot install
 the `.ipa` for you. On the device, trust the profile under *VPN & Device

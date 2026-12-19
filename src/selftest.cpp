@@ -5,6 +5,8 @@
 #include "i18n.hpp"
 #include "jit.hpp"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -143,6 +145,13 @@ void test_altstore() {
     check(pre_have.size() == 4, "altstore: four prerequisites reported");
     check(pre_have[0].ok, "altstore: AltServer prereq ok when present");
     check(!pre_none[0].ok, "altstore: AltServer prereq fails when absent");
+
+    char self[MAX_PATH] = "";
+    GetModuleFileNameA(nullptr, self, MAX_PATH);
+    std::string name = std::filesystem::path(self).filename().string();
+    for (char& c : name) c = (char)toupper((unsigned char)c);
+    check(lik::process_running(name), "altstore: running program is found, upper or lower case");
+    check(!lik::process_running("no-such-program.exe"), "altstore: missing program is not found");
 }
 
 void test_start_page() {

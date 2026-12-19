@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <setupapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
@@ -502,6 +503,18 @@ std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools) {
     out.push_back({"Bonjour", !bonjour.empty(), bonjour});
     out.push_back({"Paired device", !list_pairing_records().empty(), ""});
     return out;
+}
+
+bool process_running(const std::string& exe_name) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    bool found = false;
+    for (BOOL more = Process32First(snapshot, &entry); more && !found; more = Process32Next(snapshot, &entry))
+        found = upper(entry.szExeFile) == upper(exe_name);
+    CloseHandle(snapshot);
+    return found;
 }
 
 std::vector<Prereq> check_setup(const ToolRegistry& tools) {
