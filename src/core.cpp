@@ -64,7 +64,7 @@ std::string build_command_line(const std::vector<std::string>& argv) {
 }
 
 // ----------------------------------------------------------------- process
-std::string run_capture(const std::vector<std::string>& argv, int timeout_ms) {
+std::string run_capture(const std::vector<std::string>& argv, int timeout_ms, const std::atomic<bool>* cancel) {
     if (argv.empty()) return "";
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
@@ -96,8 +96,8 @@ std::string run_capture(const std::vector<std::string>& argv, int timeout_ms) {
     }
 
     std::thread watchdog([&] {
-        if (WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_TIMEOUT)
-            TerminateProcess(pi.hProcess, 1);
+        for (int left = timeout_ms; WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT; left -= 100)
+            if (left <= 0 || (cancel && cancel->load())) { TerminateProcess(pi.hProcess, 1); break; }
     });
 
     std::string out;
@@ -310,6 +310,8 @@ const std::vector<ToolSpec>& known_tools() {
         {"pzb", "pzb", "Downloads single files from an IPSW", false},
         {"pongoterm", "pongoterm", "Sends commands to pongoOS", false},
         {"altserver", "AltServer", "Installs .ipa files", true},
+        {"idevice-tools", "idevice-tools", "Turns JIT on", true},
+        {"idevicedevmodectl", "idevicedevmodectl", "Shows Developer Mode", true},
     };
     return tools;
 }
@@ -390,7 +392,6 @@ const std::vector<Step>& pongo_steps() {
         {"pwn_ipwndfu", "Run checkm8 (ipwndfu)", "", "ipwndfu", {"-p"}, false, false},
         {"pongocmd", "Send command", "", "pongoterm", {"%PONGOCMD%"}, false, false},
         {"bootimg", "Boot", "", "pongoterm", {"boot", "%BOOTIMG%"}, false, false},
-        {"sandcastle", "Boot", "", "pongoterm", {"boot", "%SANDCASTLE%"}, false, false},
     };
     return steps;
 }
@@ -435,7 +436,7 @@ BuildResult build_command(const Step& step, const ToolRegistry& tools,
     if (!missing.empty()) {
         const std::string& name = missing[0];
         if (name == "PONGOCMD") return {false, {}, T("Enter a command first.")};
-        if (name == "IPSW" || name == "BOOTIMG" || name == "SANDCASTLE") return {false, {}, T("Choose a file first.")};
+        if (name == "IPSW" || name == "BOOTIMG") return {false, {}, T("Choose a file first.")};
         return {false, {}, T("Connect a device first.")};
     }
     std::vector<std::string> cmd{exe};
@@ -443,13 +444,7 @@ BuildResult build_command(const Step& step, const ToolRegistry& tools,
     return {true, cmd, ""};
 }
 
-// --------------------------------------------------------------- stikdebug
-bool is_secret_key(const std::string& key) {
-    std::string u = upper(key);
-    u.erase(std::remove(u.begin(), u.end(), ' '), u.end());
-    return u.find("PRIVATEKEY") != std::string::npos;
-}
-
+// ----------------------------------------------------------- pairing records
 std::string default_lockdown_dir() {
     const char* pd = std::getenv("ProgramData");
     std::string base = pd ? pd : "C:\\ProgramData";
@@ -474,82 +469,6 @@ std::vector<std::string> list_pairing_records(const std::string& dir_in) {
     }
     std::sort(out.begin(), out.end());
     return out;
-}
-
-// Find the content of the first <string>...</string> that follows `from`.
-static std::string xml_following_string(const std::string& data, size_t from) {
-    size_t open = data.find("<string>", from);
-    if (open == std::string::npos) return "";
-    // Only accept it if no other <key> intervenes (keeps key/value aligned).
-    size_t nextkey = data.find("<key>", from);
-    if (nextkey != std::string::npos && nextkey < open) return "";
-    open += 8;
-    size_t close = data.find("</string>", open);
-    if (close == std::string::npos) return "";
-    return data.substr(open, close - open);
-}
-
-PairingInfo inspect_pairing_record(const std::string& path) {
-    PairingInfo info;
-    info.path = path;
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        info.error = "cannot open file";
-        return info;
-    }
-    std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-
-    if (data.size() >= 8 && data.compare(0, 8, "bplist00") == 0) {
-        // Binary plist: report presence by scanning for ASCII key names only;
-        // values (and any key material) are never decoded.
-        for (const char* name : {"UDID", "HostID", "SystemBUID", "WiFiMACAddress"})
-            if (data.find(name) != std::string::npos) info.safe_keys.push_back(name);
-        info.has_certificates = data.find("Certificate") != std::string::npos;
-        info.has_private_keys = data.find("PrivateKey") != std::string::npos;
-        info.error = "binary plist - open with a plist tool to read values";
-        return info;
-    }
-
-    // XML plist: walk <key>..</key> entries.
-    size_t pos = 0;
-    while (true) {
-        size_t ko = data.find("<key>", pos);
-        if (ko == std::string::npos) break;
-        size_t kc = data.find("</key>", ko);
-        if (kc == std::string::npos) break;
-        std::string name = data.substr(ko + 5, kc - (ko + 5));
-        pos = kc + 6;
-
-        if (is_secret_key(name)) {
-            info.has_private_keys = true;
-            continue;  // never read the value of a private-key field
-        }
-        info.safe_keys.push_back(name);
-        if (upper(name).find("CERTIFICATE") != std::string::npos)
-            info.has_certificates = true;
-
-        if (name == "UDID" || name == "HostID" || name == "SystemBUID") {
-            std::string val = xml_following_string(data, pos);
-            if (name == "UDID") info.udid = val;
-            else if (name == "HostID") info.host_id = val;
-            else info.system_buid = val;
-        }
-    }
-    return info;
-}
-
-bool export_pairing_record(const std::string& src, const std::string& dst, std::string& err) {
-    std::error_code ec;
-    if (!fs::is_regular_file(src, ec)) {
-        err = "source not found";
-        return false;
-    }
-    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-    if (ec) {
-        err = ec.message();
-        return false;
-    }
-    return true;
 }
 
 // Return the first of the candidate paths that exists, else "".
@@ -587,7 +506,7 @@ std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools) {
 
 std::vector<Prereq> check_setup(const ToolRegistry& tools) {
     std::string missing;
-    for (const char* key : {"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore"})
+    for (const char* key : {"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore", "idevice-tools"})
         if (!tools.present(key)) missing += (missing.empty() ? "" : ", ") + std::string(key);
     std::vector<Prereq> out{{"Device tools", missing.empty(), missing}};
     for (const auto& r : check_altstore_prereqs(tools))

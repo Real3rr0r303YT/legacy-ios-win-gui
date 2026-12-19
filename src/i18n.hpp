@@ -22,8 +22,6 @@ int find_language(const std::string& code);  // -1 if unknown
 std::string T(const std::string& en, std::initializer_list<std::string> args = {});
 
 // Long help texts, also keys for T().
-extern const char* const HELP_CHECKM8;
-extern const char* const HELP_JIT;
 extern const char* const HELP_APPS;
 
 // For the self-tests: one row per text, one column per language, English first.

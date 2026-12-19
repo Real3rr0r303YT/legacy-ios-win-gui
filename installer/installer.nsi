@@ -263,6 +263,7 @@ Section "Uninstall"
         ${Loop}
         FileClose $0
         Delete "$INSTDIR\tools\installed-files.txt"
+        RMDir /r "$INSTDIR\tools\ddi"  ; only written by the setup script
         RMDir "$INSTDIR\tools"
     ${EndIf}
     Delete "$INSTDIR\README.md"

@@ -32,7 +32,8 @@ std::string build_command_line(const std::vector<std::string>& argv);
 
 // Run a short command and return combined stdout+stderr; never throws, returns
 // "" on failure or timeout. For bounded probes (irecovery -q, ideviceinfo).
-std::string run_capture(const std::vector<std::string>& argv, int timeout_ms = 5000);
+std::string run_capture(const std::vector<std::string>& argv, int timeout_ms = 5000,
+                        const std::atomic<bool>* cancel = nullptr);
 
 // Streams an external command's output to a callback on a worker thread. The
 // callback runs OFF the UI thread; the UI must marshal it onto its own loop.
@@ -119,9 +120,9 @@ struct Workflow {
 const std::vector<Workflow>& workflows();
 
 // checkm8 / pongoOS / Project Sandcastle steps, driven by the dedicated tab.
-// Placeholders: %PONGOCMD% (a raw pongoOS command), %BOOTIMG% (a boot image the
-// user picks), %SANDCASTLE% (a Project Sandcastle image). Built via build_command
-// like any Step, so the same resolver and tool-presence checks apply.
+// Placeholders: %PONGOCMD% (a raw pongoOS command) and %BOOTIMG% (a boot image or
+// Project Sandcastle image the user picks). Built via build_command like any Step,
+// so the same resolver and tool-presence checks apply.
 const std::vector<Step>& pongo_steps();
 const Step* find_step(const std::vector<Step>& steps, const std::string& key);
 
@@ -140,19 +141,9 @@ struct BuildResult {
 BuildResult build_command(const Step& step, const ToolRegistry& tools,
                           const std::map<std::string, std::string>& params = {});
 
-// ---------------------------------------------------------------- stikdebug
-struct PairingInfo {
-    std::string path, udid, host_id, system_buid, error;
-    bool has_certificates = false;
-    bool has_private_keys = false;
-    std::vector<std::string> safe_keys;  // never contains a private-key field
-};
-
+// ------------------------------------------------------------ pairing records
 std::string default_lockdown_dir();
 std::vector<std::string> list_pairing_records(const std::string& dir = "");
-PairingInfo inspect_pairing_record(const std::string& path);
-bool export_pairing_record(const std::string& src, const std::string& dst,
-                           std::string& err);
 
 struct Prereq {
     std::string name;
@@ -177,8 +168,5 @@ struct DeviceSummary {
     std::string title, hint;
 };
 DeviceSummary summarize_device(const DeviceState& d);
-
-// Pure helper exposed for tests: is this plist key a private-key field?
-bool is_secret_key(const std::string& key);
 
 }  // namespace lik

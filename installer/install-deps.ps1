@@ -19,6 +19,7 @@ $msys = 'https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-'
 $downloads = @(
     @{ Url = 'https://github.com/jrjr/libimobiledevice-windows/releases/download/v20261213-74585f8/libimobile-suite-latest_w64.zip'; Sha = '7a2909a079e157439b6e89200a82befe39e6d10564a236f246baa8531dee071f' }
     @{ Url = 'https://github.com/1Conan/tsschecker/releases/download/450/tsschecker_win_x86_64.exe'; Sha = 'b9818cc9e95db4cdc187cdbd1e4ed000172f03c4111d57465554c35187d5afb6'; SaveAs = 'tsschecker.exe' }
+    @{ Url = 'https://github.com/jkcoxson/idevice/releases/download/v0.1.68/idevice-tools-windows-v0.1.68.zip'; Sha = '1c15e627652db1bc7c68f3d32675be07238b75282b510cd5828e9f4bec692a2f'; Only = 'idevice-tools.exe' }
     @{ Url = "${msys}libirecovery-1.2.1-1-any.pkg.tar.zst"; Sha = '9b1af519db640f4bb9bb25cf947d1c18f413702ca1558e5df463df04ed8e12d7'; Only = 'irecovery.exe', 'libirecovery-1.0.dll' }
     @{ Url = "${msys}readline-8.3.003-1-any.pkg.tar.zst"; Sha = 'de2423c2e10fcd88272a0ab2f833f6a082cfe613d4c17c2f548cc50a5d2190c4'; Only = 'libreadline8.dll' }
     @{ Url = "${msys}termcap-1.3.1-8-any.pkg.tar.zst"; Sha = 'c7891143e252568d8d46df72b3aefea932f4166771e17f22317218d7dd2af23c'; Only = 'libtermcap-0.dll' }
@@ -30,6 +31,17 @@ $downloads = @(
     @{ Url = "${msys}ngtcp2-1.26.0-3-any.pkg.tar.zst"; Sha = '76e9803547b986f386d61b4dd2d6efd25ab51801a23e159b1f80d41f4157f9fc'; Only = 'libngtcp2-16.dll', 'libngtcp2_crypto_ossl-0.dll' }
     @{ Url = "${msys}zlib-1.4-2-any.pkg.tar.zst"; Sha = '172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf'; Only = 'libz-1.dll', 'zlib1.dll' }
 )
+
+# Apple's developer image, needed to start the debugger on the device. GitHub lists
+# only git object ids for these files, so those are checked: SHA-1 of "blob <size>\0" + content.
+$ddiBase = 'https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/a9ae4c1c47105d195d860badf04c0e2a835b99d8/PersonalizedImages/Xcode_iOS_DDI_Cryptex/'
+$ddiFiles = [ordered]@{
+    'Image.dmg'              = 'dd404fd2770097e3b0799b02ca8fdecb077b3af0'
+    'Image.dmg.cryptex_info' = '9be13ce00289d8cc46315ed7f975a89be3af9dd1'
+    'Image.dmg.root_hash'    = '85fc5c4d3be2226e9197bfa339a5ad5b7eb61a5c'
+    'Image.dmg.trustcache'   = 'c82e227c779a726cf7a8ebf4a12d807d3d0d9ac4'
+    'BuildManifest.plist'    = '8a1bdfb94677db0a935749c1daa57ffa0bd4b569'  # last: the app takes it as "complete"
+}
 
 function Step([string]$Name, [scriptblock]$Action) {
     Write-Host "`n> $Name" -ForegroundColor Cyan
@@ -86,6 +98,29 @@ function Install-DeviceTools {
     }
 }
 
+function Get-GitBlobId([string]$Path) {
+    $content = [IO.File]::ReadAllBytes($Path)
+    $head = [Text.Encoding]::ASCII.GetBytes("blob $($content.Length)`0")
+    $sha = [Security.Cryptography.SHA1]::Create()
+    [void]$sha.TransformBlock($head, 0, $head.Length, $null, 0)
+    [void]$sha.TransformFinalBlock($content, 0, $content.Length)
+    -join ($sha.Hash | ForEach-Object { $_.ToString('x2') })
+}
+
+function Install-DeveloperImage {
+    $dir = Join-Path $ToolsDir 'ddi'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    foreach ($name in $ddiFiles.Keys) {
+        $target = Join-Path $dir $name
+        if ((Test-Path $target) -and (Get-GitBlobId $target) -eq $ddiFiles[$name]) { continue }
+        Write-Host "  $name"
+        $part = "$target.part"
+        Invoke-WebRequest ($ddiBase + $name) -OutFile $part -UseBasicParsing
+        if ((Get-GitBlobId $part) -ne $ddiFiles[$name]) { Remove-Item $part; throw "checksum mismatch: $name" }
+        Move-Item $part $target -Force
+    }
+}
+
 function Install-AppleUsbDriver {
     $devices = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^USB\\VID_05AC&PID_12[0-9A-F]{2}\\')
     if (-not $devices) { Write-Host '  no iPhone or iPad connected, iTunes brings the driver along'; return }
@@ -110,7 +145,10 @@ function Install-AppleUsbDriver {
 }
 
 Write-Host 'Legacy iOS Kit - setup' -ForegroundColor White
-if (-not $BridgeOnly) { Step 'Device tools' { Install-DeviceTools } }
+if (-not $BridgeOnly) {
+    Step 'Device tools' { Install-DeviceTools }
+    Step 'Developer image (for JIT)' { Install-DeveloperImage }
+}
 if (-not $ToolsOnly -and -not $BridgeOnly) {
     Step 'iTunes (Apple device support)' { Install-WingetPackage 'Apple.iTunes' }
     Step 'Apple USB driver' { Install-AppleUsbDriver }

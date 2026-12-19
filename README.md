@@ -3,8 +3,8 @@
 A native Windows desktop front-end for the device workflows orchestrated by
 [LukeZGD/Legacy-iOS-Kit](https://github.com/LukeZGD/Legacy-iOS-Kit) — restoring,
 downgrading, exploiting (checkm8/limera1n) and jailbreaking legacy iOS/iPadOS
-devices — plus an **Install apps** page (AltStore sideloading) and a **JIT** (StikDebug)
-preparation module for iOS 17.4+.
+devices — plus an **Install apps** page (AltStore sideloading) and a **JIT** page with one
+button for iOS 17.4+.
 
 Legacy-iOS-Kit itself is a single large Bash script (`restore.sh`) that runs on
 **Linux and macOS only**. This project does **not** fork or re-implement that
@@ -24,7 +24,7 @@ self-contained `.exe` with **no Python runtime** and no extra runtime DLLs.
 
 | Backup & restore | checkm8 | Install apps | JIT | Tools |
 |---|---|---|---|---|
-| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![AltStore](assets/screenshots/05-altstore-sideload.png) | ![StikDebug](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
+| ![Restore/DFU](assets/screenshots/01-restore-dfu.png) | ![checkm8/pongoOS](assets/screenshots/04-checkm8-pongoos.png) | ![AltStore](assets/screenshots/05-altstore-sideload.png) | ![JIT](assets/screenshots/02-stikdebug-jit.png) | ![Tools](assets/screenshots/03-tools-environment.png) |
 
 The same start page in German, Turkish, French and Russian:
 
@@ -48,11 +48,11 @@ sentence about the result. The technical log opens with **Show details**.
   destructive or irreversible action.
 - A filterable, copyable, saveable **live log console** fed by real
   stdout/stderr streaming.
-- A StikDebug/JIT preparation module for pairing-file generation, inspection and
-  export.
+- A **JIT** page with a single button, **Enable JIT** / **Disable JIT**, that works over
+  the USB cable without an extra app on the device.
 - A dedicated **checkm8 / pongoOS / Project Sandcastle** page for A7–A11 devices:
-  pwned-DFU orchestration, raw pongoOS commands, a custom boot-image picker, and
-  Project Sandcastle image booting.
+  pwned-DFU orchestration, a pongoOS prompt, and one picker for boot images,
+  Sandcastle images included.
 - An **Install apps** page that checks the prerequisites and opens the real
   AltServer for Windows, where you pick the `.ipa` and sign in. The kit never asks
   for your Apple ID.
@@ -78,8 +78,7 @@ sentence about the result. The technical log opens with **Show details**.
 | `idevicerestore`, `futurerestore` | ⚠️ bridge | Best run via MSYS2/MinGW or WSL2 with USB passthrough. |
 | `gaster`, `ipwndfu` (checkm8/limera1n) | ⚠️ bridge | checkm8 needs low-level USB/DFU access; practically Linux-side (WSL2 + `usbipd-win`, or a Linux box). |
 
-The **Tools** page shows, live, which tools resolved on your machine
-and whether each is native-Windows or needs a bridge. Nothing is faked: if a tool
+The **Tools** page shows which tools were found on your machine and what each one does. Nothing is faked: if a tool
 is missing, the matching workflow step reports exactly that instead of pretending
 to work.
 
@@ -125,8 +124,9 @@ src/
   core.hpp / core.cpp    UI-agnostic backend: ProcessRunner (threaded, cancellable
                          stdout/stderr streaming), run_capture() probes, SetupAPI
                          USB enumeration, ToolRegistry, the Workflow/Step model
-                         distilled from restore.sh, and StikDebug pairing inspect/
-                         export (never reads private keys)
+                         distilled from restore.sh
+  jit.hpp / jit.cpp      JIT over USB: drives idevice-tools and answers the memory
+                         requests of the app through its debugger connection
   ui.cpp                 Win32 GUI: one top-level window, pages, device header,
                          language menu, log; marshals worker output via PostMessage
   i18n.hpp / i18n.cpp    the translation table: one row per text, one column per
@@ -167,26 +167,34 @@ cmake/nomanifest.specs   drops the toolchain's bare default manifest
 - **Install apps** — `.ipa` sideloading via AltServer for Windows; see below.
 - **JIT** — see below.
 - **Tools** — shows what each tool does and whether it was found.
+- **Checklists** — the checkm8, JIT, Install apps and Tools pages list what is ready (`✓`)
+  and what is missing (`✗`), with one sentence about the next thing to do.
 
 ---
 
-## StikDebug / JIT workflow notes
+## JIT
 
-StikDebug enables JIT for sideloaded apps on **iOS/iPadOS 17.4+** by pairing with
-the device and running an on-device tunnel (StikDebug + LocalDevVPN). The JIT
-trigger happens on the device, not on the PC — so this module prepares the
-pairing material and guides you, and deliberately does **not** fake a one-click
-USB JIT trigger.
+Emulators and similar apps need JIT to run fast. Choose the app and press **Enable JIT**;
+while it is on, the same button says **Disable JIT**.
 
-The **JIT** page lets you:
+1. The kit loads Apple's developer image onto the device, which is needed once after
+   every restart.
+2. It starts the app and connects the debugger.
+3. On devices that need it (iOS 27: nearly all, iOS 26: A15/M2 and newer), the debugger stays
+   connected and answers the memory requests of the app. Keep the window open and the cable
+   connected. On all others it disconnects at once, and JIT stays on until the app closes.
 
-1. **Show devices** — lists the pairing files in `%ProgramData%\Apple\Lockdown`.
-2. **Look at one** — shows the UDID and whether a private key is present. **Private
-   keys are never read into the UI or logs.**
-3. **Export file** — saves it as a `.mobiledevicepairing` file for StikDebug. The file
-   contains your PC's private key, so treat it as a password.
+Requirements: **iOS/iPadOS 17.4+**, Developer Mode, and an app signed with a development
+certificate, as AltStore does it. If Developer Mode is off, the button makes its switch
+appear on the device.
 
-It is kept cleanly separate from the restore/DFU workflows.
+Limits:
+
+- iOS cannot take JIT away from a running app, so **Disable JIT** closes the app.
+- On devices that need the open debugger, the app itself must support this way. Apps that
+  send their own script still need StikDebug on the device.
+- This page has not been tested on a real device yet. Only its logic is covered, by a
+  scripted debugger in the self-tests.
 
 ---
 
@@ -212,6 +220,8 @@ It is kept cleanly separate from the restore/DFU workflows.
   | `gaster` / `ipwndfu` | checkm8/limera1n exploit *(bridge)* |
   | `img4tool`, `pzb` | IMG4 / partial-IPSW helpers *(bridge)* |
   | `AltServer` | AltStore `.ipa` sideloading (needs Apple AMDS + Bonjour) |
+  | `idevicedevmodectl` | Shows the Developer Mode switch on the device |
+  | `idevice-tools` | Starts the debugger for JIT |
 
 ---
 
@@ -230,6 +240,8 @@ what you already have and installs:
 | iTunes (Apple Mobile Device Support, Bonjour), iCloud, AltServer | `winget` |
 | Apple USB driver, if a device is connected and needs it | Windows Update |
 | libimobiledevice tools, `irecovery`, `idevicerestore`, `tsschecker` | GitHub and MSYS2, checked against pinned SHA-256 values |
+| [`idevice-tools`](https://github.com/jkcoxson/idevice) for JIT | GitHub, checked against a pinned SHA-256 value |
+| Apple's developer image for JIT | [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage), a pinned commit, checked against its git object ids |
 | `usbipd-win`, the USB bridge for checkm8 | `winget` |
 
 By continuing you accept the licenses of these packages. You can deselect them on the
@@ -270,9 +282,9 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **65 / 65 passing** — USB/`irecovery` parsers, mode classification,
-command building, the checkm8/pongoOS/Sandcastle command builders, the AltStore
-prerequisite check, the pairing secret-filter, complete translations in
+Current status: **67 / 67 passing** — USB/`irecovery` parsers, mode classification,
+command building, the checkm8/pongoOS command builders, the AltStore prerequisite
+check, the JIT debugger dialogue against a scripted device, complete translations in
 every language, and the decoy tripwire.
 
 ---
@@ -289,8 +301,11 @@ every language, and the decoy tripwire.
   Linux machine.
 - **"Trust this computer" never appears.** Unlock the device first; try another
   cable/port; reinstall the Apple USB drivers.
-- **StikDebug: no device listed.** Unlock the device, tap *Trust*, then click
-  **Show devices**.
+- **Developer Mode is missing in the settings.** iOS hides it until a computer asks for
+  it. Open the **JIT** page and press the button, then look under *Settings > Privacy &
+  Security*.
+- **JIT is on, but the app still says it is off.** The app has to support JIT on your iOS
+  version, see [JIT](#jit).
 
 ---
 
@@ -314,16 +329,15 @@ The **checkm8** page is for A7–A11 devices (iPhone 5s through iPhone X —
 e.g. iPhone 6/6s and iPhone 7; on A9–A11 this is the iOS 15.x rootful-jailbreak
 context). It keeps the exploit, the pongoOS shell and image booting in one place:
 
-- **Run checkm8** — runs `gaster pwn` (or `ipwndfu -p`) against a
+- **Run checkm8** — runs `gaster pwn`, or `ipwndfu -p` if gaster is missing, against a
   device already in DFU, to reach pwned DFU. Nothing fakes the exploit result.
-- **Send command** — passes a single command to the pongoOS client
-  (`pongoterm`) and streams its real output.
+- **`pongoOS>`** — pick or type a command and press Enter. It goes to the pongoOS client
+  (`pongoterm`), and the details show its real output.
 - **Boot a custom image** — the button **"Click here and go to your file you want
   to boot"** opens a file picker; **Boot** then boots the selected
-  payload/boot image through pongoOS.
-- **Project Sandcastle** — pick a Sandcastle (Linux/Android) image and click
-  **Boot** to boot it via pongoOS. Supported on a subset of A7–A11 devices;
-  the app makes no promise your specific device boots.
+  payload/boot image through pongoOS. This is also the way for a Project Sandcastle
+  (Linux/Android) image, which supports only some A7–A11 devices; the app makes no
+  promise your specific device boots.
 
 On Windows the exploit and pongoOS talk to the device over USB, which needs a
 bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. If `gaster`, `ipwndfu` or
@@ -342,7 +356,8 @@ certificate expires (7 days).
   record are present.
 - **Open AltServer** — starts AltServer, which lives next to the clock and has no
   window. Hold **Shift**, click its icon and choose **Sideload .ipa**, then pick
-  the device and file and sign in there. If AltServer is missing, the app says so.
+  the device and file and sign in there. If a program is missing, the same button
+  says **Set up everything** and installs it.
 
 AltServer for Windows takes no command-line arguments, so the kit cannot install
 the `.ipa` for you. On the device, trust the profile under *VPN & Device
@@ -366,7 +381,7 @@ evasion, or secret exposure**.
 A full static review is in [`docs/SECURITY-AUDIT.md`](docs/SECURITY-AUDIT.md): no
 committed secrets, no shell-injection surface (processes launch via `CreateProcess`
 with per-argument quoting, never `cmd.exe`), destructive steps gated by the typed
-phrase, and pairing private keys never read.
+phrase.
 
 ## Promo
 
@@ -404,6 +419,9 @@ If this project is useful to you, you can support its development here:
   upstream toolkit this GUI is a companion to.
 - The libimobiledevice, libirecovery, idevicerestore, futurerestore, gaster,
   ipwndfu and tsschecker projects, whose tools do the actual device work.
+- [jkcoxson/idevice](https://github.com/jkcoxson/idevice) (MIT) for the debugger connection
+  and [StikDebug](https://github.com/StephenDev0/StikDebug), which showed how apps ask for
+  JIT memory. No StikDebug code is used.
 
 ## License
 

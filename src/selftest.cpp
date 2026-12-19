@@ -3,6 +3,7 @@
 #include "core.hpp"
 #include "decoys.hpp"
 #include "i18n.hpp"
+#include "jit.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -96,18 +97,10 @@ void test_resolve_args() {
     check(missing.size() == 1 && missing[0] == "UDID", "args: unknown placeholder flagged");
 }
 
-void test_secret_filter() {
-    check(lik::is_secret_key("DevicePrivateKey"), "secret: DevicePrivateKey flagged");
-    check(lik::is_secret_key("HostPrivateKey"), "secret: HostPrivateKey flagged");
-    check(!lik::is_secret_key("HostCertificate"), "secret: certificate not a secret");
-    check(!lik::is_secret_key("UDID"), "secret: UDID not a secret");
-}
-
 void test_pongo() {
     const auto& steps = lik::pongo_steps();
     check(lik::find_step(steps, "pwn") != nullptr, "pongo: checkm8 pwn step present");
     check(lik::find_step(steps, "bootimg") != nullptr, "pongo: boot-image step present");
-    check(lik::find_step(steps, "sandcastle") != nullptr, "pongo: sandcastle step present");
     check(lik::find_step(steps, "nope") == nullptr, "pongo: unknown step not found");
 
     FakeTools have({"gaster", "pongoterm"});
@@ -125,11 +118,6 @@ void test_pongo() {
     auto boot_missing = lik::build_command(*lik::find_step(steps, "bootimg"), have, {});
     check(!boot_missing.ok && !boot_missing.reason.empty(),
           "pongo: boot-image without a file reported, not faked");
-
-    auto sand = lik::build_command(*lik::find_step(steps, "sandcastle"), have,
-                                   {{"SANDCASTLE", "C:/sc/sandcastle.img4"}});
-    check(sand.ok && sand.cmd.back() == "C:/sc/sandcastle.img4",
-          "pongo: sandcastle builds with picked image");
 
     auto cmd = lik::build_command(*lik::find_step(steps, "pongocmd"), have,
                                   {{"PONGOCMD", "sep auto"}});
@@ -172,7 +160,7 @@ void test_start_page() {
 
     auto none = lik::check_setup(FakeTools({}));
     check(!none[0].ok && none[0].detail.find("irecovery") != std::string::npos, "start: missing tools are named");
-    auto all = lik::check_setup(FakeTools({"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore"}));
+    auto all = lik::check_setup(FakeTools({"ideviceinfo", "irecovery", "idevicebackup2", "tsschecker", "idevicerestore", "idevice-tools"}));
     check(all[0].ok && all.size() == 4, "start: complete tools reported");
 }
 
@@ -182,6 +170,49 @@ void test_pairing_list() {
     for (const char* f : {"SystemConfiguration.plist", "device.plist"}) std::ofstream(dir / f) << "x";
     check(lik::list_pairing_records(dir.string()).size() == 1, "pairing: the PC's own file is not a device");
     std::filesystem::remove_all(dir);
+}
+
+void test_jit() {
+    check(lik::jit_supported("17.4") && lik::jit_supported("27.2.1") && !lik::jit_supported("17.3.1") &&
+              !lik::jit_supported(""), "jit: needs iOS 17.4");
+    check(lik::needs_jit_handshake("iPad15,7", "27.2.1") && lik::needs_jit_handshake("iPhone14,2", "26.0") &&
+              !lik::needs_jit_handshake("iPhone13,2", "26.0") && !lik::needs_jit_handshake("iPad8,11", "27.0") &&
+              !lik::needs_jit_handshake("iPhone17,1", "18.5"), "jit: newer devices need the handshake");
+
+    auto apps = lik::parse_app_list("com.shop.app\r\norg.emu.ABCDE12345\nthread 'main' panicked at x.rs\n\n");
+    check(apps == std::vector<std::string>({"org.emu.ABCDE12345", "com.shop.app"}), "jit: sideloaded apps come first, errors are no apps");
+    check(lik::parse_dev_mode("Device DeveloperMode\nx disabled") == lik::DevMode::Off &&
+              lik::parse_dev_mode("x enabled") == lik::DevMode::On && lik::parse_dev_mode("") == lik::DevMode::Unknown,
+          "jit: Developer Mode read");
+
+    auto stop = lik::parse_stop_reply("T05thread:1a2b;00:0040000001000000;20:f0debc9a78000000;metype:6;");
+    check(stop.stopped && stop.signal == "05" && stop.thread == "1a2b" && stop.regs["00"] == 0x100004000ULL &&
+              stop.regs["20"] == 0x789abcdef0ULL, "jit: stop reply parsed");
+    check(lik::parse_stop_reply("W00").exited && !lik::parse_stop_reply("E01").stopped, "jit: exit and error replies");
+
+    // A scripted device: the app asks for 32 KB, gets a signal of its own, then detaches.
+    auto stop_at = [](const char* x0, const char* x1, const char* x16) {
+        return std::string("T05thread:7;00:") + x0 + ";01:" + x1 + ";10:" + x16 + ";20:0010000001000000;";
+    };
+    const std::string zero = "0000000000000000", one = "0100000000000000", size = "0080000000000000";
+    const std::string brk = "a0013ed4";  // brk #0xf00d
+    std::vector<std::pair<std::string, std::string>> script = {
+        {"c", stop_at(zero.c_str(), size.c_str(), one.c_str())}, {"m100001000,4", brk},
+        {"P20=0410000001000000;thread:7;", "OK"}, {"_M8000,rx", "200000000"},
+        {"M200000000,1:69", "OK"}, {"M200004000,1:69", "OK"}, {"P00=0000000002000000;thread:7;", "OK"},
+        {"c", "T0bthread:7;20:0010000001000000;"}, {"m100001000,4", "1f2003d5"},
+        {"vCont;S0b:7", stop_at(zero.c_str(), zero.c_str(), zero.c_str())}, {"m100001000,4", brk},
+        {"P20=0410000001000000;thread:7;", "OK"}, {"D", "OK"}};
+    size_t at = 0;
+    std::string wrong;
+    auto end = lik::serve_jit([&](const std::string& command, std::string& reply) {
+        if (at >= script.size() || script[at].first != command) { wrong += " " + command; return false; }
+        reply = script[at++].second;
+        return true;
+    }, [](const lik::LogLine&) {});
+    check(end == lik::ServeEnd::Detached && at == script.size(), "jit: memory requests answered in order" + wrong);
+    end = lik::serve_jit([](const std::string&, std::string& reply) { reply = "X09"; return true; }, [](const lik::LogLine&) {});
+    check(end == lik::ServeEnd::AppClosed, "jit: closed app noticed");
 }
 
 // Every text needs every language, with the same placeholders and line breaks.
@@ -255,7 +286,7 @@ int run_selftests(bool verbose) {
     test_irecovery_parse();
     test_build_command();
     test_resolve_args();
-    test_secret_filter();
+    test_jit();
     test_pongo();
     test_altstore();
     test_start_page();

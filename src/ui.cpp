@@ -24,6 +24,7 @@
 #include "core.hpp"
 #include "decoys.hpp"
 #include "i18n.hpp"
+#include "jit.hpp"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -46,6 +47,7 @@ const COLORREF COL_GREEN   = RGB(48, 209, 88);
 const COLORREF COL_ORANGE  = RGB(255, 159, 10);
 const COLORREF COL_RED     = RGB(255, 69, 58);
 const COLORREF COL_PURPLE  = RGB(191, 90, 242);
+const COLORREF COL_TERM    = RGB(12, 14, 17);
 const COLORREF COL_BORDER  = RGB(54, 58, 66);
 
 // --------------------------------------------------------------- control ids
@@ -53,11 +55,11 @@ enum {
     IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4, IDC_SEG5,
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
-    IDC_STIK_GUIDE = 1200, IDC_PAIR_REFRESH, IDC_PAIR_LIST, IDC_PAIR_INFO, IDC_PAIR_EXPORT,
-    IDC_CM8_NOTES = 1250, IDC_CM8_PWN, IDC_CM8_PWN2, IDC_PONGO_CMD, IDC_PONGO_SEND,
-    IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN, IDC_SC_PICK, IDC_SC_EDIT, IDC_SC_RUN,
-    IDC_TOOLS_TEXT = 1300, IDC_TOOLS_RESCAN,
-    IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ, IDC_ALT_OPEN,
+    IDC_JIT_TITLE = 1200, IDC_JIT_HINT, IDC_JIT_APP, IDC_JIT_TOGGLE, IDC_JIT_TERM,
+    IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
+    IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN,
+    IDC_TOOLS_TERM = 1300, IDC_TOOLS_RESCAN, IDC_TOOLS_COUNT,
+    IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ, IDC_ALT_OPEN, IDC_ALT_STATUS,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT, IDC_STATUS, IDC_DETAILS,
     IDC_LANG = 1450, IDC_LANG0,  // one id per language from here on
@@ -66,6 +68,7 @@ enum {
 };
 
 const int PAGE_COUNT = 6;
+const int PAGE_CHECKM8 = 1, PAGE_JIT = 2;
 const int PAGE_HOME = 5;  // shown first; the other pages keep their numbers
 
 // Tab order on screen, as page numbers.
@@ -88,6 +91,12 @@ const UINT WM_APP_LOG    = WM_APP + 1;  // wParam=Stream, lParam=std::string*
 const UINT WM_APP_DONE   = WM_APP + 2;  // wParam=rc
 const UINT WM_APP_DEVICE = WM_APP + 3;  // lParam=DeviceState*
 const UINT WM_APP_SETUP  = WM_APP + 4;  // wParam=number of failed setup steps
+const UINT WM_APP_JIT    = WM_APP + 5;  // wParam=JitState, lParam=std::string* message
+const UINT WM_APP_JIT_INFO = WM_APP + 6;  // lParam=JitInfo*
+
+const int TERM_ROW = 22;
+
+struct JitInfo { DevMode dev_mode = DevMode::Unknown; std::vector<std::string> apps; };
 
 COLORREF mode_color(Mode m) {
     switch (m) {
@@ -103,9 +112,9 @@ COLORREF mode_color(Mode m) {
 struct App {
     HWND hwnd = nullptr;
     HFONT font = nullptr, font_title = nullptr, font_mono = nullptr, font_badge = nullptr, font_small = nullptr;
-    HBRUSH br_bg = nullptr, br_panel = nullptr, br_header = nullptr;
+    HBRUSH br_bg = nullptr, br_panel = nullptr, br_header = nullptr, br_term = nullptr;
 
-    int page = PAGE_HOME;
+    std::atomic<int> page{PAGE_HOME};  // the poll thread reads it
     std::vector<HWND> page_ctrls[PAGE_COUNT];
     std::vector<HWND> log_ctrls;  // shown with the details
     bool details = false, cancelled = false;
@@ -118,14 +127,12 @@ struct App {
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
-    HWND cm8_notes = nullptr, cm8_pwn = nullptr, cm8_pwn2 = nullptr,
+    HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, pongo_prompt = nullptr,
          pongo_cmd = nullptr, pongo_send = nullptr, boot_pick = nullptr,
-         boot_edit = nullptr, boot_run = nullptr, sc_pick = nullptr,
-         sc_edit = nullptr, sc_run = nullptr;
-    HWND pair_refresh = nullptr, pair_list = nullptr, pair_info = nullptr,
-         pair_export = nullptr, stik_guide = nullptr;
-    HWND alt_notes = nullptr, alt_prereq = nullptr, alt_open = nullptr;
-    HWND tools_text = nullptr, tools_rescan = nullptr;
+         boot_edit = nullptr, boot_run = nullptr;
+    HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr;
+    HWND alt_notes = nullptr, alt_prereq = nullptr, alt_open = nullptr, alt_status = nullptr;
+    HWND tools_term = nullptr, tools_rescan = nullptr, tools_count = nullptr;
     HWND log_filter = nullptr, chk_out = nullptr, chk_err = nullptr, chk_sys = nullptr,
          log_copy = nullptr, log_save = nullptr, log_clear = nullptr, log_edit = nullptr;
 
@@ -134,7 +141,12 @@ struct App {
     DeviceState device;
 
     std::vector<LogLine> logbuf;
-    std::vector<std::string> pairing_paths;
+
+    JitSession jit;
+    JitState jit_state = JitState::Off;
+    JitInfo jit_info;
+    std::string jit_message;  // translation key, replaces the computed hint
+    bool alt_ready = false;   // false: the button on that page starts the setup
 
     std::thread poll;
     std::atomic<bool> poll_stop{false};
@@ -194,6 +206,24 @@ HWND make_button(int id) {
     return make("BUTTON", "", BS_OWNERDRAW, id);
 }
 
+// A console-like list: "<mark> name<tab>value", coloured by its mark.
+HWND make_term(int id) {
+    HWND h = make("LISTBOX", "", WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL, id);
+    SendMessageA(h, WM_SETFONT, (WPARAM)g->font_mono, TRUE);
+    SendMessageA(h, LB_SETITEMHEIGHT, 0, TERM_ROW);
+    return h;
+}
+void set_term(HWND h, const std::vector<std::string>& rows) {
+    static std::map<HWND, std::vector<std::string>> shown;
+    if (shown[h] == rows) return;  // no flicker while the device is polled
+    shown[h] = rows;
+    SendMessageA(h, LB_RESETCONTENT, 0, 0);
+    for (const auto& row : rows) SendMessageA(h, LB_ADDSTRING, 0, (LPARAM)row.c_str());
+}
+std::string check_row(bool ok, const std::string& name, const std::string& value) {
+    return (ok ? "✓ " : "✗ ") + name + "\t" + value;
+}
+
 void set_text(HWND h, const std::string& s) { SetWindowTextA(h, s.c_str()); }
 std::string get_text(HWND h) {
     int n = GetWindowTextLengthA(h);
@@ -210,6 +240,30 @@ void set_cue(HWND h, const std::string& s) {
 bool checked(HWND h) { return SendMessageA(h, BM_GETCHECK, 0, 0) == BST_CHECKED; }
 
 // -------------------------------------------------------------- owner-draw
+void draw_term_row(DRAWITEMSTRUCT* dis) {
+    FillRect(dis->hDC, &dis->rcItem, g->br_term);
+    if (dis->itemID == (UINT)-1) return;
+    std::string row(SendMessageA(dis->hwndItem, LB_GETTEXTLEN, dis->itemID, 0) + 1, '\0');
+    row.resize(SendMessageA(dis->hwndItem, LB_GETTEXT, dis->itemID, (LPARAM)row.data()));
+    const size_t space = row.find(' '), tab = row.find('\t');
+    if (space == std::string::npos) return;
+    const std::string mark = row.substr(0, space);
+    const COLORREF col = mark == "✓" ? COL_GREEN : mark == "✗" ? COL_RED : mark == "$" ? COL_ACCENT : COL_SUBTEXT;
+    SetBkMode(dis->hDC, TRANSPARENT);
+    HGDIOBJ of = SelectObject(dis->hDC, g->font_mono);
+    RECT r = dis->rcItem;
+    const int right = r.right - 8, split = r.left + 270;
+    auto part = [&](const std::string& t, int x0, int x1, COLORREF c) {
+        SetTextColor(dis->hDC, c);
+        draw_text(dis->hDC, t, {x0, r.top, x1, r.bottom}, DT_LEFT | DT_VCENTER);
+    };
+    part(mark, r.left + 10, r.left + 30, col);
+    part(row.substr(space + 1, tab == std::string::npos ? tab : tab - space - 1), r.left + 32,
+         tab == std::string::npos ? right : split - 8, COL_TEXT);
+    if (tab != std::string::npos) part(row.substr(tab + 1), split, right, mark == "✗" ? COL_ORANGE : COL_SUBTEXT);
+    SelectObject(dis->hDC, of);
+}
+
 void draw_button(DRAWITEMSTRUCT* dis) {
     const int id = (int)dis->CtlID;
     HDC dc = dis->hDC;
@@ -217,13 +271,14 @@ void draw_button(DRAWITEMSTRUCT* dis) {
     const bool pressed = (dis->itemState & ODS_SELECTED);
     const bool disabled = (dis->itemState & ODS_DISABLED);
 
-    bool primary = id == IDC_RUN || id == IDC_ALT_OPEN || (id == IDC_HOME_SETUP && !g->setup_ok);
+    bool primary = id == IDC_RUN || id == IDC_ALT_OPEN || id == IDC_CM8_PWN || id == IDC_JIT_TOGGLE || (id == IDC_HOME_SETUP && !g->setup_ok);
     bool segment = (id >= IDC_SEG0 && id <= IDC_SEG5);
     bool seg_active = segment && (id - IDC_SEG0 == g->page);
 
     COLORREF fill = COL_PANEL, txt = COL_TEXT;
     if (primary) { fill = COL_ACCENT; txt = RGB(255, 255, 255); }
     if (seg_active) { fill = COL_ACCENT; txt = RGB(255, 255, 255); }
+    if (id == IDC_JIT_TOGGLE && g->jit_state != JitState::Off) fill = RGB(190, 45, 38);
     if (pressed) fill = RGB(GetRValue(fill) * 8 / 10, GetGValue(fill) * 8 / 10, GetBValue(fill) * 8 / 10);
     if (disabled) { fill = RGB(40, 42, 48); txt = COL_SUBTEXT; }
 
@@ -325,10 +380,21 @@ DeviceState poll_once(const ToolRegistry& tools) {
     return d;
 }
 
+// What the JIT page shows; only asked while that page is open.
+JitInfo poll_jit(const ToolRegistry& tools) {
+    JitInfo info;
+    const std::string devmode = tools.resolve("idevicedevmodectl"), jit = tools.resolve("idevice-tools");
+    if (!devmode.empty()) info.dev_mode = parse_dev_mode(run_capture({devmode, "list"}, 8000, &g->poll_stop));
+    if (!jit.empty()) info.apps = parse_app_list(run_capture({jit, "instproxy", "lookup"}, 15000, &g->poll_stop));
+    return info;
+}
+
 void poll_loop() {
     while (!g->poll_stop.load()) {
         DeviceState d = poll_once(g->tools);
         if (g->hwnd) PostMessageA(g->hwnd, WM_APP_DEVICE, 0, (LPARAM)new DeviceState(d));
+        if (g->hwnd && g->page == PAGE_JIT)
+            PostMessageA(g->hwnd, WM_APP_JIT_INFO, 0, (LPARAM)new JitInfo(d.udid.empty() ? JitInfo{} : poll_jit(g->tools)));
         for (int i = 0; i < 20 && !g->poll_stop.load(); ++i) Sleep(100);
     }
 }
@@ -423,6 +489,7 @@ bool confirm_destructive(HWND owner, const std::string& action) {
 // ----------------------------------------------------------------- content
 void layout();
 void show_page(int p);
+void show_details(bool on);
 
 // One plain sentence about what is happening; the log has the technical side.
 void set_status(const std::string& s) { set_text(g->status, s); }
@@ -514,61 +581,16 @@ void do_run() {
 }
 
 void refresh_tools() {
-    std::string t = T("Folder for tools:") + " " + App::bundled_tools_dir() + "\r\n\r\n";
+    std::vector<std::string> rows = {"$ cd \"" + App::bundled_tools_dir() + "\""}, missing;
+    size_t found = 0;
     for (const auto& ts : known_tools()) {
-        std::string path = g->tools.resolve(ts.key);
-        t += (path.empty() ? "✗  " : "✓  ") + ts.exe + ": " + T(path.empty() ? "missing" : "installed") + "\r\n";
-        t += "      " + T(ts.description) + "\r\n";
-        if (!path.empty()) t += "      " + path + "\r\n";
-        t += "\r\n";
+        const bool ok = g->tools.present(ts.key);
+        found += ok;
+        (ok ? rows : missing).push_back(check_row(ok, ts.exe, T(ts.description)));
     }
-    set_text(g->tools_text, t);
-}
-
-void refresh_pairing() {
-    SendMessageA(g->pair_list, LB_RESETCONTENT, 0, 0);
-    set_text(g->pair_info, "");
-    g->pairing_paths = list_pairing_records();
-    if (g->pairing_paths.empty()) {
-        SendMessageA(g->pair_list, LB_ADDSTRING, 0, (LPARAM)T("No device has been paired with this PC yet.").c_str());
-        return;
-    }
-    for (const auto& p : g->pairing_paths) {
-        auto slash = p.find_last_of("\\/");
-        SendMessageA(g->pair_list, LB_ADDSTRING, 0,
-                     (LPARAM)(slash == std::string::npos ? p : p.substr(slash + 1)).c_str());
-    }
-}
-
-void show_pairing_info() {
-    int i = (int)SendMessageA(g->pair_list, LB_GETCURSEL, 0, 0);
-    if (i < 0 || i >= (int)g->pairing_paths.size()) return;
-    PairingInfo info = inspect_pairing_record(g->pairing_paths[i]);
-    std::string t;
-    if (!info.udid.empty()) t += "UDID: " + info.udid + "\r\n";
-    else if (!info.error.empty() && !info.has_private_keys) t += T("The file could not be read.") + "\r\n";
-    t += T("Private key") + ": " + T(info.has_private_keys ? "present, never shown" : "missing") + "\r\n";
-    set_text(g->pair_info, t);
-}
-
-void export_pairing() {
-    int i = (int)SendMessageA(g->pair_list, LB_GETCURSEL, 0, 0);
-    if (i < 0 || i >= (int)g->pairing_paths.size()) return;
-    char file[MAX_PATH] = "device.mobiledevicepairing";
-    OPENFILENAMEA ofn{};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = g->hwnd;
-    ofn.lpstrFilter = "*.mobiledevicepairing\0*.mobiledevicepairing\0*.*\0*.*\0";
-    ofn.lpstrFile = file;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrDefExt = "mobiledevicepairing";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
-    if (GetSaveFileNameA(&ofn)) {
-        std::string err;
-        bool ok = export_pairing_record(g->pairing_paths[i], file, err);
-        set_status(ok ? T("Done.") + "  " + file : T("That did not work. The details below show why."));
-        if (!ok) { log_append({Stream::Stderr, err}); show_details(true); }
-    }
+    rows.insert(rows.end(), missing.begin(), missing.end());
+    set_term(g->tools_term, rows);
+    set_text(g->tools_count, T("{0} of {1} tools found", {std::to_string(found), std::to_string(known_tools().size())}));
 }
 
 void browse_ipsw() {
@@ -625,12 +647,96 @@ void run_pongo_step(const std::string& key) {
     const Step* s = find_step(pongo_steps(), key);
     if (!s) return;
     std::map<std::string, std::string> p = device_params();
-    p["PONGOCMD"]   = get_text(g->pongo_cmd);
-    p["BOOTIMG"]    = get_text(g->boot_edit);
-    p["SANDCASTLE"] = get_text(g->sc_edit);
+    p["PONGOCMD"] = get_text(g->pongo_cmd);
+    p["BOOTIMG"]  = get_text(g->boot_edit);
     auto br = build_command(*s, g->tools, p);
     if (!br.ok) { set_status(T("Not possible yet: {0}", {br.reason})); return; }
+    show_details(true);  // the answer is the point here
     start_tool(br.cmd, T(s->title));
+}
+
+// The way from a connected device to pongoOS, and the one next step.
+void refresh_checkm8() {
+    const DeviceState& d = g->device;
+    const bool capable = checkm8_capable(d.model), pwned = d.mode == Mode::PwnDFU, dfu = pwned || d.mode == Mode::DFU;
+    const bool gaster = g->tools.present("gaster"), tool = gaster || g->tools.present("ipwndfu"),
+               pongo = g->tools.present("pongoterm");
+    set_term(g->cm8_term, {
+        dfu ? "✓ " + T("Device") + "\t" + (d.cpid.empty() ? "DFU" : "CPID " + d.cpid)
+            : check_row(capable, T("Device"), d.model.empty() ? summarize_device(d).title : d.model),
+        check_row(dfu, "DFU", T(dfu ? "on" : "off")),
+        check_row(pwned, "checkm8", T(pwned ? "on" : "off")),
+        check_row(tool, gaster || !tool ? "gaster" : "ipwndfu", T(tool ? "installed" : "missing")),
+        check_row(pongo, "pongoterm", T(pongo ? "installed" : "missing")),
+    });
+    std::string hint;
+    if (pwned) hint = T("checkm8 worked. Do not unplug the device.");
+    else if (!dfu && d.model.empty()) hint = summarize_device(d).hint;
+    else if (!dfu && !capable) hint = T("checkm8 does not work on this model, it needs an A7 to A11 chip.");
+    else if (!tool) hint = T("{0} is not installed. There is no official Windows version, it needs a bridge to Linux (WSL2).", {"gaster"});
+    else if (dfu) hint = T("Ready. Press \"Run checkm8\".");
+    else hint = T("Hold the buttons for your model until the screen stays black. The top of this window then shows DFU.");
+    set_text_if_changed(g->cm8_hint, hint);
+    EnableWindow(g->cm8_pwn, dfu && !pwned && tool && !g->runner.running());
+}
+
+// ------------------------------------------------------------------------ JIT
+std::string ddi_dir() { return App::bundled_tools_dir() + "\\ddi"; }
+
+void refresh_jit() {
+    const DeviceState& d = g->device;
+    const bool device = !d.udid.empty(), version = jit_supported(d.ios_version), off = g->jit_state == JitState::Off;
+    const bool tool = g->tools.present("idevice-tools") &&
+                      GetFileAttributesA((ddi_dir() + "\\BuildManifest.plist").c_str()) != INVALID_FILE_ATTRIBUTES;
+    const bool dev = g->jit_info.dev_mode == DevMode::On, dev_off = g->jit_info.dev_mode == DevMode::Off;
+    const bool app = SendMessageA(g->jit_app, CB_GETCURSEL, 0, 0) >= 0;
+    set_term(g->jit_term, {
+        check_row(device, T("Device"), device ? d.model : summarize_device(d).title),
+        check_row(version, "iOS 17.4+", d.ios_version),
+        check_row(tool, "idevice-tools", T(tool ? "installed" : "missing")),
+        check_row(dev, T("Developer Mode"), dev ? T("on") : dev_off ? T("off") : "?"),
+    });
+    set_text_if_changed(g->jit_title, T(off ? "JIT is off" : g->jit_state == JitState::On ? "JIT is on" : "Please wait..."));
+    std::string hint;
+    if (!g->jit_message.empty()) hint = T(g->jit_message);
+    else if (!device) hint = summarize_device(d).hint;
+    else if (!version) hint = T("JIT needs iOS 17.4 or later.");
+    else if (dev_off) hint = T("Developer Mode is off. Press the button, then its switch appears on the device.");
+    else if (!tool) hint = T("{0} is not installed. Use \"Set up everything\" on the start page.", {"idevice-tools"});
+    else if (!app) hint = T("No app found. Install one first, on the page \"Install apps\".");
+    else hint = T("Ready. Choose your app and press the button.");
+    set_text_if_changed(g->jit_hint, hint);
+    set_text_if_changed(g->jit_toggle, T(off ? "Enable JIT" : "Disable JIT"));
+    // With Developer Mode off the button still helps: it makes the switch appear.
+    EnableWindow(g->jit_toggle, !off || (device && version && (dev_off || (tool && app))));
+    EnableWindow(g->jit_app, off);
+}
+
+void show_jit_info(const JitInfo& info) {
+    if (info.apps != g->jit_info.apps) {
+        const std::string before = get_text(g->jit_app);
+        SendMessageA(g->jit_app, CB_RESETCONTENT, 0, 0);
+        int pick = info.apps.empty() ? -1 : 0;
+        for (size_t i = 0; i < info.apps.size(); ++i) {
+            SendMessageA(g->jit_app, CB_ADDSTRING, 0, (LPARAM)info.apps[i].c_str());
+            if (info.apps[i] == before) pick = (int)i;
+        }
+        SendMessageA(g->jit_app, CB_SETCURSEL, pick, 0);
+    }
+    g->jit_info = info;
+    refresh_jit();
+}
+
+void toggle_jit() {
+    if (g->jit_state != JitState::Off) { g->jit.disable(); return; }
+    set_status("");
+    HWND hwnd = g->hwnd;
+    g->jit.enable(g->tools, ddi_dir(), get_text(g->jit_app), g->device,
+        [hwnd](const LogLine& l) { PostMessageA(hwnd, WM_APP_LOG, (WPARAM)l.stream, (LPARAM)new std::string(l.text)); },
+        [hwnd](JitState state, const std::string& message) {
+            PostMessageA(hwnd, WM_APP_JIT, (WPARAM)state, (LPARAM)new std::string(message));
+        });
+    show_details(true);
 }
 
 void browse_into(HWND edit, const char* filter) {
@@ -647,14 +753,20 @@ void browse_into(HWND edit, const char* filter) {
 
 // ------------------------------------------------------- AltStore sideloading
 void check_alt_prereqs() {
-    std::string t;
-    bool ok = true;
+    std::vector<std::string> rows;
+    bool programs = true, all = true;  // the setup can install programs, but not pair a device
     for (const auto& r : check_altstore_prereqs(g->tools)) {
-        t += (r.ok ? "✓  " : "✗  ") + T(r.name) + "\r\n";
-        ok = ok && r.ok;
+        rows.push_back(check_row(r.ok, T(r.name), r.name == "Paired device" ? "" : T(r.ok ? "installed" : "missing")));
+        all = all && r.ok;
+        programs = programs && (r.ok || r.name == "Paired device");
     }
-    set_text(g->alt_prereq, t + T(ok ? "Everything is ready."
-        : "Something is missing. Connect and unlock the device, then use \"Set up everything\" on the start page."));
+    set_term(g->alt_prereq, rows);
+    set_text(g->alt_status, T(all ? "Everything is ready."
+        : programs ? "Connect your iPhone or iPad with a USB cable, unlock it and tap \"Trust\"."
+                   : "Something is missing. Press \"Set up everything\"."));
+    g->alt_ready = programs;
+    set_text(g->alt_open, T(programs ? "Open AltServer" : g->setup_running ? "Setup is running..." : "Set up everything"));
+    EnableWindow(g->alt_open, programs || !g->setup_running);
 }
 
 // AltServer for Windows is a tray app that ignores command-line arguments, so the
@@ -714,6 +826,7 @@ void run_setup() {
     }
     g->setup_running = true;
     refresh_home();
+    check_alt_prereqs();
     std::thread([hwnd = g->hwnd, process = sei.hProcess] {
         WaitForSingleObject(process, INFINITE);
         DWORD rc = 1;
@@ -738,7 +851,8 @@ void show_page(int p) {
 void open_page(int p) {
     if (!g->runner.running()) set_status("");
     if (p == PAGE_HOME) refresh_home();
-    if (p == 2) refresh_pairing();
+    if (p == PAGE_CHECKM8) refresh_checkm8();
+    if (p == PAGE_JIT) { if (g->jit_state == JitState::Off) g->jit_message.clear(); refresh_jit(); }
     if (p == 3) check_alt_prereqs();
     if (p == 4) refresh_tools();
     show_page(p);
@@ -790,39 +904,42 @@ void layout() {
         place(g->param_edit, rx + 434, y + 2, rw - 434, 26); y += 38;
         place(g->step_detail, rx, y, rw, bottom - y);
     }
+    auto term_height = [&](int rows, int y, int below) {  // shrinks while the details are open
+        const int room = bottom - y - below, want = rows * TERM_ROW + 4;
+        return room < TERM_ROW * 2 ? TERM_ROW * 2 : room < want ? room : want;
+    };
     {   // page 1 - checkm8 / pongoOS / Project Sandcastle
-        int notes = bottom - top - 166;
-        notes = notes < 84 ? 84 : notes > 130 ? 130 : notes;
         int y = top;
-        place(g->cm8_notes, cx, y, cw, notes); y += notes + 10;
-        place(g->cm8_pwn, cx, y, 240, 30);
-        place(g->cm8_pwn2, cx + 248, y, 240, 30); y += 42;
-        place(g->pongo_cmd, cx, y + 2, cw - 200, 26);
-        place(g->pongo_send, cx + cw - 190, y, 190, 30); y += 42;
+        place(g->cm8_hint, cx, y, cw, 40); y += 44;
+        const int th = term_height(5, y, 126);
+        place(g->cm8_term, cx, y, cw, th); y += th + 10;
+        place(g->cm8_pwn, cx, y, 260, 34); y += 44;
+        place(g->pongo_prompt, cx, y + 6, 80, 22);
+        place(g->pongo_cmd, cx + 80, y + 2, cw - 280, 240);
+        place(g->pongo_send, cx + cw - 190, y, 190, 30); y += 40;
         place(g->boot_pick, cx, y, 380, 30);
         place(g->boot_edit, cx + 390, y + 2, cw - 540, 26);
-        place(g->boot_run, cx + cw - 140, y, 140, 30); y += 42;
-        place(g->sc_pick, cx, y, 380, 30);
-        place(g->sc_edit, cx + 390, y + 2, cw - 540, 26);
-        place(g->sc_run, cx + cw - 140, y, 140, 30);
+        place(g->boot_run, cx + cw - 140, y, 140, 30);
     }
     {   // page 2 - JIT
-        const int half = (cw - 12) / 2, px = cx + half + 12, bw = (half - gap) / 2;
-        place(g->stik_guide, cx, top, half, bottom - top);
-        place(g->pair_refresh, px, top, bw, 30);
-        place(g->pair_export, px + bw + gap, top, bw, 30);
-        place(g->pair_list, px, top + 38, half, 110);
-        place(g->pair_info, px, top + 156, half, bottom - (top + 156));
+        int y = top;
+        place(g->jit_title, cx, y, cw, 34); y += 38;
+        place(g->jit_hint, cx, y, cw, 44); y += 50;
+        place(g->jit_app, cx, y + 8, cw - 272, 300);
+        place(g->jit_toggle, cx + cw - 260, y, 260, 44); y += 56;
+        place(g->jit_term, cx, y, cw, term_height(4, y, 0));
     }
     {   // page 3 - install apps
-        const int box = 112, y = bottom - box;
-        place(g->alt_notes, cx, top, cw, y - gap - top);
-        place(g->alt_open, cx, y, 240, 44);
-        place(g->alt_prereq, cx + 252, y, cw - 252, box);
+        const int box = 4 * TERM_ROW + 4, y = bottom - box;
+        place(g->alt_notes, cx, top, cw, y - 42 - top);
+        place(g->alt_status, cx, y - 32, cw, 22);
+        place(g->alt_open, cx, y, 260, 44);
+        place(g->alt_prereq, cx + 272, y, cw - 272, box);
     }
     // page 4 - tools
     place(g->tools_rescan, cx, top, 200, 30);
-    place(g->tools_text, cx, top + 38, cw, bottom - (top + 38));
+    place(g->tools_count, cx + 214, top + 5, cw - 214, 22);
+    place(g->tools_term, cx, top + 38, cw, bottom - (top + 38));
 
     // status line and, if opened, the details
     place(g->status, cx, bar_y + 5, cw - 190, 22);
@@ -900,17 +1017,15 @@ void apply_language() {
     const struct { HWND h; const char* text; } texts[] = {
         {g->home_ask, "What do you want to do?"}, {g->home_setup_head, "Setup"},
         {g->run, "Run"}, {g->cancel, "Cancel"}, {g->browse, "Choose IPSW file..."},
-        {g->cm8_notes, HELP_CHECKM8}, {g->cm8_pwn, "Run checkm8 (gaster)"}, {g->cm8_pwn2, "Run checkm8 (ipwndfu)"},
+        {g->cm8_pwn, "Run checkm8"},
         {g->pongo_send, "Send command"}, {g->boot_pick, "Click here and go to your file you want to boot"},
-        {g->boot_run, "Boot"}, {g->sc_pick, "Choose Sandcastle image..."}, {g->sc_run, "Boot"},
-        {g->stik_guide, HELP_JIT}, {g->pair_refresh, "Show devices"}, {g->pair_export, "Export file..."},
-        {g->alt_notes, HELP_APPS}, {g->alt_open, "Open AltServer"}, {g->tools_rescan, "Check again"},
+        {g->boot_run, "Boot"}, {g->alt_notes, HELP_APPS}, {g->tools_rescan, "Check again"},
         {g->chk_out, "Output"}, {g->chk_err, "Errors"}, {g->chk_sys, "System"},
         {g->log_copy, "Copy"}, {g->log_save, "Save..."}, {g->log_clear, "Clear"},
         {g->details_btn, g->details ? "Hide details" : "Show details"},
     };
     for (const auto& t : texts) set_text(t.h, T(t.text));
-    set_cue(g->pongo_cmd, T("pongoOS command, e.g. sep auto"));
+    SendMessageW(g->pongo_cmd, CB_SETCUEBANNER, 0, (LPARAM)wide(T("pongoOS command, e.g. sep auto")).c_str());
     set_cue(g->log_filter, T("Search..."));
 
     int wf = (int)SendMessageA(g->wf_list, LB_GETCURSEL, 0, 0);
@@ -974,38 +1089,45 @@ void create_controls() {
                         g->browse, g->param_edit};
 
     // page 1 - checkm8 / pongoOS / Project Sandcastle
-    g->cm8_notes = make_edit_ro(IDC_CM8_NOTES);
+    g->cm8_hint = make_label(IDC_CM8_HINT);
+    g->cm8_term = make_term(IDC_CM8_TERM);
     g->cm8_pwn  = make_button(IDC_CM8_PWN);
-    g->cm8_pwn2 = make_button(IDC_CM8_PWN2);
-    g->pongo_cmd = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL, IDC_PONGO_CMD);
+    g->pongo_prompt = make_label(IDC_PONGO_PROMPT);
+    set_text(g->pongo_prompt, "pongoOS>");
+    g->pongo_cmd = make("COMBOBOX", "", CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL, IDC_PONGO_CMD);
+    for (const char* cmd : {"help", "sep auto", "fuse lock", "bootx", "bootl"})
+        SendMessageA(g->pongo_cmd, CB_ADDSTRING, 0, (LPARAM)cmd);
     g->pongo_send = make_button(IDC_PONGO_SEND);
     g->boot_pick = make_button(IDC_BOOT_PICK);
     g->boot_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT);
     g->boot_run = make_button(IDC_BOOT_RUN);
-    g->sc_pick = make_button(IDC_SC_PICK);
-    g->sc_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_SC_EDIT);
-    g->sc_run = make_button(IDC_SC_RUN);
-    g->page_ctrls[1] = {g->cm8_notes, g->cm8_pwn, g->cm8_pwn2, g->pongo_cmd, g->pongo_send,
-                        g->boot_pick, g->boot_edit, g->boot_run, g->sc_pick, g->sc_edit, g->sc_run};
+    g->page_ctrls[1] = {g->cm8_hint, g->cm8_term, g->cm8_pwn, g->pongo_prompt, g->pongo_cmd, g->pongo_send,
+                        g->boot_pick, g->boot_edit, g->boot_run};
 
     // page 2 - JIT
-    g->stik_guide = make_edit_ro(IDC_STIK_GUIDE);
-    g->pair_refresh = make_button(IDC_PAIR_REFRESH);
-    g->pair_export = make_button(IDC_PAIR_EXPORT);
-    g->pair_list = make_listbox(IDC_PAIR_LIST);
-    g->pair_info = make_edit_ro(IDC_PAIR_INFO);
-    g->page_ctrls[2] = {g->stik_guide, g->pair_refresh, g->pair_export, g->pair_list, g->pair_info};
+    g->jit_title = make_label(IDC_JIT_TITLE);
+    g->jit_hint = make_label(IDC_JIT_HINT);
+    g->jit_app = make("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, IDC_JIT_APP);
+    g->jit_toggle = make_button(IDC_JIT_TOGGLE);
+    g->jit_term = make_term(IDC_JIT_TERM);
+    SendMessageA(g->jit_title, WM_SETFONT, (WPARAM)g->font_title, TRUE);
+    for (HWND h : {g->pongo_cmd, g->jit_app}) SetWindowTheme(h, L"DarkMode_CFD", nullptr);
+    for (HWND h : {g->pongo_prompt, g->pongo_cmd, g->boot_edit, g->jit_app})
+        SendMessageA(h, WM_SETFONT, (WPARAM)g->font_mono, TRUE);
+    g->page_ctrls[2] = {g->jit_title, g->jit_hint, g->jit_app, g->jit_toggle, g->jit_term};
 
     // page 3 - install apps
     g->alt_notes = make_edit_ro(IDC_ALT_NOTES);
     g->alt_open = make_button(IDC_ALT_OPEN);
-    g->alt_prereq = make_edit_ro(IDC_ALT_PREREQ);
-    g->page_ctrls[3] = {g->alt_notes, g->alt_open, g->alt_prereq};
+    g->alt_prereq = make_term(IDC_ALT_PREREQ);
+    g->alt_status = make_label(IDC_ALT_STATUS);
+    g->page_ctrls[3] = {g->alt_notes, g->alt_open, g->alt_prereq, g->alt_status};
 
     // page 4 - tools
     g->tools_rescan = make_button(IDC_TOOLS_RESCAN);
-    g->tools_text = make_edit_ro(IDC_TOOLS_TEXT);
-    g->page_ctrls[4] = {g->tools_rescan, g->tools_text};
+    g->tools_count = make_label(IDC_TOOLS_COUNT);
+    g->tools_term = make_term(IDC_TOOLS_TERM);
+    g->page_ctrls[4] = {g->tools_rescan, g->tools_count, g->tools_term};
 
     // status line and details
     g->status = make_label(IDC_STATUS);
@@ -1027,8 +1149,8 @@ void create_controls() {
 }
 
 // ---------------------------------------------------------------- wndproc
-LRESULT set_ctl_colors(HDC dc, bool listlike) {
-    SetBkColor(dc, listlike ? COL_PANEL : COL_PANEL);
+LRESULT set_ctl_colors(HDC dc) {
+    SetBkColor(dc, COL_PANEL);
     SetTextColor(dc, COL_TEXT);
     return (LRESULT)g->br_panel;
 }
@@ -1065,17 +1187,31 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         case WM_CTLCOLORSTATIC: {
             int id = GetDlgCtrlID((HWND)l);
-            if (id != IDC_STATUS && (id < IDC_HOME_TITLE || id > IDC_HOME_STATUS)) return set_ctl_colors((HDC)w, false);
+            if (id == IDC_LOG_EDIT) {
+                SetBkColor((HDC)w, COL_TERM);
+                SetTextColor((HDC)w, COL_TEXT);
+                return (LRESULT)g->br_term;
+            }
+            const bool label = id == IDC_STATUS || id == IDC_JIT_TITLE || id == IDC_JIT_HINT || id == IDC_CM8_HINT ||
+                               id == IDC_PONGO_PROMPT || id == IDC_ALT_STATUS || id == IDC_TOOLS_COUNT;
+            if (!label && (id < IDC_HOME_TITLE || id > IDC_HOME_STATUS)) return set_ctl_colors((HDC)w);
+            const bool quiet = id == IDC_HOME_HINT || id == IDC_HOME_STATUS || id == IDC_JIT_HINT;
+            const bool green = id == IDC_PONGO_PROMPT || (id == IDC_JIT_TITLE && g->jit_state == JitState::On);
             SetBkColor((HDC)w, COL_BG);
-            SetTextColor((HDC)w, id == IDC_HOME_HINT || id == IDC_HOME_STATUS ? COL_SUBTEXT : COL_TEXT);
+            SetTextColor((HDC)w, quiet ? COL_SUBTEXT : green ? COL_GREEN : COL_TEXT);
             return (LRESULT)g->br_bg;
         }
-        case WM_CTLCOLOREDIT:   return set_ctl_colors((HDC)w, false);
-        case WM_CTLCOLORLISTBOX:return set_ctl_colors((HDC)w, true);
-        case WM_CTLCOLORBTN:    return set_ctl_colors((HDC)w, false);
+        case WM_CTLCOLOREDIT:   return set_ctl_colors((HDC)w);
+        case WM_CTLCOLORLISTBOX: {
+            const int id = GetDlgCtrlID((HWND)l);
+            if (id == IDC_JIT_TERM || id == IDC_CM8_TERM || id == IDC_TOOLS_TERM || id == IDC_ALT_PREREQ) return (LRESULT)g->br_term;
+            return set_ctl_colors((HDC)w);
+        }
+        case WM_CTLCOLORBTN:    return set_ctl_colors((HDC)w);
         case WM_DRAWITEM: {
             auto* dis = (DRAWITEMSTRUCT*)l;
             if (dis->CtlType == ODT_BUTTON) { draw_button(dis); return TRUE; }
+            if (dis->CtlType == ODT_LISTBOX) { draw_term_row(dis); return TRUE; }
             break;
         }
         case WM_APP_LOG: {
@@ -1086,6 +1222,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_APP_DONE: {
             EnableWindow(g->cancel, FALSE);
             refresh_step_detail();
+            refresh_checkm8();
             set_status(T(g->cancelled ? "Cancelled." : w == 0 ? "Done." : "That did not work. The details below show why."));
             if (w != 0 && !g->cancelled && g->page != PAGE_HOME) show_details(true);
             return 0;
@@ -1097,6 +1234,23 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             InvalidateRect(h, &hr, FALSE);
             if (g->page == 0) refresh_step_detail();
             if (g->page == PAGE_HOME) refresh_home();
+            if (g->page == PAGE_CHECKM8) refresh_checkm8();
+            if (g->page == PAGE_JIT) refresh_jit();
+            return 0;
+        }
+        case WM_APP_JIT: {
+            std::unique_ptr<std::string> message((std::string*)l);
+            g->jit_state = (JitState)w;
+            g->jit_message = *message;
+            if (g->jit_state == JitState::Off && message->empty()) set_status(T("That did not work. The details below show why."));
+            refresh_jit();
+            InvalidateRect(g->jit_title, nullptr, TRUE);
+            InvalidateRect(g->jit_toggle, nullptr, TRUE);
+            return 0;
+        }
+        case WM_APP_JIT_INFO: {
+            std::unique_ptr<JitInfo> info((JitInfo*)l);
+            if (g->jit_state == JitState::Off) show_jit_info(*info);
             return 0;
         }
         case WM_APP_SETUP: {
@@ -1125,23 +1279,20 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_SEG4: open_page(4); return 0;
                 case IDC_SEG5: open_page(PAGE_HOME); return 0;
                 case IDC_HOME_SETUP: run_setup(); return 0;
-                case IDC_ALT_OPEN: open_altserver(); return 0;
-                case IDC_CM8_PWN: run_pongo_step("pwn"); return 0;
-                case IDC_CM8_PWN2: run_pongo_step("pwn_ipwndfu"); return 0;
+                case IDC_ALT_OPEN: if (g->alt_ready) open_altserver(); else run_setup(); return 0;
+                case IDC_JIT_TOGGLE: toggle_jit(); return 0;
+                case IDC_JIT_APP: if (code == CBN_SELCHANGE) refresh_jit(); return 0;
+                case IDOK: if (GetParent(GetFocus()) == g->pongo_cmd) run_pongo_step("pongocmd"); return 0;  // Enter key
+                case IDC_CM8_PWN: run_pongo_step(g->tools.present("gaster") ? "pwn" : "pwn_ipwndfu"); return 0;
                 case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;
-                case IDC_BOOT_PICK: browse_into(g->boot_edit, "IMG4, IM4P, BIN, MACHO, RAW\0*.img4;*.im4p;*.bin;*.macho;*.raw\0*.*\0*.*\0"); return 0;
+                case IDC_BOOT_PICK: browse_into(g->boot_edit, "IMG4, IM4P, IMG, BIN, MACHO, RAW, DMG\0*.img4;*.im4p;*.img;*.bin;*.macho;*.raw;*.dmg\0*.*\0*.*\0"); return 0;
                 case IDC_BOOT_RUN: run_pongo_step("bootimg"); return 0;
-                case IDC_SC_PICK: browse_into(g->sc_edit, "IMG4, IMG, IPSW, DMG\0*.img4;*.img;*.ipsw;*.dmg\0*.*\0*.*\0"); return 0;
-                case IDC_SC_RUN: run_pongo_step("sandcastle"); return 0;
                 case IDC_WF_LIST: if (code == LBN_SELCHANGE) refresh_workflow(0); return 0;
                 case IDC_STEP_LIST: if (code == LBN_SELCHANGE) refresh_step_detail(); return 0;
                 case IDC_PARAM_EDIT: if (code == EN_CHANGE) refresh_step_detail(); return 0;
                 case IDC_BROWSE: browse_ipsw(); return 0;
                 case IDC_RUN: do_run(); return 0;
                 case IDC_CANCEL_RUN: g->cancelled = true; g->runner.cancel(); return 0;
-                case IDC_PAIR_REFRESH: refresh_pairing(); return 0;
-                case IDC_PAIR_LIST: if (code == LBN_SELCHANGE) show_pairing_info(); return 0;
-                case IDC_PAIR_EXPORT: export_pairing(); return 0;
                 case IDC_TOOLS_RESCAN: refresh_tools(); return 0;
                 case IDC_LOG_FILTER: if (code == EN_CHANGE) log_rebuild(); return 0;
                 case IDC_CHK_OUT: case IDC_CHK_ERR: case IDC_CHK_SYS: log_rebuild(); return 0;
@@ -1155,6 +1306,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_DESTROY:
             g->poll_stop.store(true);
             if (g->runner.running()) g->runner.cancel();
+            g->jit.shutdown();
             if (g->poll.joinable()) g->poll.join();
             PostQuitMessage(0);
             return 0;
@@ -1188,6 +1340,7 @@ int run_gui(HINSTANCE hInstance, int nCmdShow) {
     g->br_bg     = CreateSolidBrush(COL_BG);
     g->br_panel  = CreateSolidBrush(COL_PANEL);
     g->br_header = CreateSolidBrush(COL_HEADER);
+    g->br_term   = CreateSolidBrush(COL_TERM);
 
     WNDCLASSEXA wc{};
     wc.cbSize = sizeof(wc);
@@ -1216,7 +1369,7 @@ int run_gui(HINSTANCE hInstance, int nCmdShow) {
     }
 
     DeleteObject(g->font); DeleteObject(g->font_title); DeleteObject(g->font_mono); DeleteObject(g->font_badge); DeleteObject(g->font_small);
-    DeleteObject(g->br_bg); DeleteObject(g->br_panel); DeleteObject(g->br_header);
+    DeleteObject(g->br_bg); DeleteObject(g->br_panel); DeleteObject(g->br_header); DeleteObject(g->br_term);
     g = nullptr;
     return (int)msg.wParam;
 }
