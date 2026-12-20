@@ -27,6 +27,7 @@ extern const char* const HELP_STIK_INSTALL;
 extern const char* const HELP_STIK_USE;
 extern const char* const HELP_CM8_SETUP;
 extern const char* const HELP_PALERA1N;
+extern const char* const HELP_PALEN1X;
 
 // For the self-tests: one row per text, one column per language, English first.
 const std::vector<std::vector<const char*>>& translation_table();

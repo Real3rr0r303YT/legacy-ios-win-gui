@@ -52,7 +52,7 @@ const COLORREF COL_BORDER  = RGB(54, 58, 66);
 
 // --------------------------------------------------------------- control ids
 enum {
-    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4, IDC_SEG5,
+    IDC_SEG0 = 1000, IDC_SEG1, IDC_SEG2, IDC_SEG3, IDC_SEG4, IDC_SEG5, IDC_SEG6,
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_JIT_TITLE = 1200, IDC_JIT_HINT, IDC_JIT_APP, IDC_JIT_TOGGLE, IDC_JIT_TERM,
@@ -61,6 +61,7 @@ enum {
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN,
     IDC_TOOLS_TERM = 1300, IDC_TOOLS_RESCAN, IDC_TOOLS_COUNT,
     IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ, IDC_ALT_OPEN, IDC_ALT_STATUS,
+    IDC_PALEN_NOTES = 1360, IDC_PALEN_OPEN,
     IDC_LOG_FILTER = 1400, IDC_CHK_OUT, IDC_CHK_ERR, IDC_CHK_SYS,
     IDC_LOG_COPY, IDC_LOG_SAVE, IDC_LOG_CLEAR, IDC_LOG_EDIT, IDC_STATUS, IDC_DETAILS,
     IDC_LANG = 1450, IDC_LANG0,  // one id per language from here on
@@ -68,13 +69,14 @@ enum {
     IDC_HOME_SETUP, IDC_HOME_GO0,  // one id per HOME_ACTIONS entry from here on
 };
 
-const int PAGE_COUNT = 6;
+const int PAGE_COUNT = 7;
 const int PAGE_CHECKM8 = 1, PAGE_JIT = 2;
 const int PAGE_HOME = 5;  // shown first; the other pages keep their numbers
+const int PAGE_PALEN1X = 6;
 
 // Tab order on screen, as page numbers.
-const int TAB_ORDER[PAGE_COUNT] = {PAGE_HOME, 3, 0, 1, 2, 4};
-const char* const TAB_LABELS[PAGE_COUNT] = {"Backup & restore", "checkm8", "JIT", "Install apps", "Tools", "Start"};
+const int TAB_ORDER[PAGE_COUNT] = {PAGE_HOME, 3, 0, 1, 2, 4, PAGE_PALEN1X};
+const char* const TAB_LABELS[PAGE_COUNT] = {"Backup & restore", "checkm8", "JIT", "Install apps", "Tools", "Start", "palen1x"};
 
 // Start page buttons: a workflow + step on the Restore page, or another page.
 struct HomeAction { const char* label; const char* hint; const char* workflow; int step; int page; };
@@ -135,6 +137,7 @@ struct App {
     HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr,
          stik = nullptr, stik_hint = nullptr;
     HWND alt_notes = nullptr, alt_prereq = nullptr, alt_open = nullptr, alt_status = nullptr;
+    HWND palen_notes = nullptr, palen_open = nullptr;
     HWND tools_term = nullptr, tools_rescan = nullptr, tools_count = nullptr;
     HWND log_filter = nullptr, chk_out = nullptr, chk_err = nullptr, chk_sys = nullptr,
          log_copy = nullptr, log_save = nullptr, log_clear = nullptr, log_edit = nullptr;
@@ -277,8 +280,8 @@ void draw_button(DRAWITEMSTRUCT* dis) {
     const bool pressed = (dis->itemState & ODS_SELECTED);
     const bool disabled = (dis->itemState & ODS_DISABLED);
 
-    bool primary = id == IDC_RUN || id == IDC_ALT_OPEN || id == IDC_CM8_PWN || id == IDC_JIT_TOGGLE || (id == IDC_HOME_SETUP && !g->setup_ok);
-    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG5);
+    bool primary = id == IDC_RUN || id == IDC_ALT_OPEN || id == IDC_CM8_PWN || id == IDC_JIT_TOGGLE || id == IDC_PALEN_OPEN || (id == IDC_HOME_SETUP && !g->setup_ok);
+    bool segment = (id >= IDC_SEG0 && id <= IDC_SEG6);
     bool seg_active = segment && (id - IDC_SEG0 == g->page);
 
     COLORREF fill = COL_PANEL, txt = COL_TEXT;
@@ -1016,6 +1019,12 @@ void layout() {
     place(g->tools_count, cx + 214, top + 5, cw - 214, 22);
     place(g->tools_term, cx, top + 38, cw, bottom - (top + 38));
 
+    {   // page 6 - palen1x
+        const int bh = 44, by = bottom - bh;
+        place(g->palen_notes, cx, top, cw, by - 12 - top);
+        place(g->palen_open, cx, by, 300, bh);
+    }
+
     // status line and, if opened, the details
     place(g->status, cx, bar_y + 5, cw - 190, 22);
     place(g->details_btn, cx + cw - 180, bar_y, 180, 28);
@@ -1097,6 +1106,7 @@ void apply_language() {
         {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
         {g->pongo_send, "Send command"}, {g->boot_pick, "Click here and go to your file you want to boot"},
         {g->boot_run, "Boot"}, {g->alt_notes, HELP_APPS}, {g->tools_rescan, "Check again"},
+        {g->palen_notes, HELP_PALEN1X}, {g->palen_open, "Open palen1x on GitHub"},
         {g->chk_out, "Output"}, {g->chk_err, "Errors"}, {g->chk_sys, "System"},
         {g->log_copy, "Copy"}, {g->log_save, "Save..."}, {g->log_clear, "Clear"},
         {g->details_btn, g->details ? "Hide details" : "Show details"},
@@ -1211,6 +1221,11 @@ void create_controls() {
     g->tools_count = make_label(IDC_TOOLS_COUNT);
     g->tools_term = make_term(IDC_TOOLS_TERM);
     g->page_ctrls[4] = {g->tools_rescan, g->tools_count, g->tools_term};
+
+    // page 6 - palen1x (the reliable USB-boot jailbreak)
+    g->palen_notes = make_edit_ro(IDC_PALEN_NOTES);
+    g->palen_open = make_button(IDC_PALEN_OPEN);
+    g->page_ctrls[PAGE_PALEN1X] = {g->palen_notes, g->palen_open};
 
     // status line and details
     g->status = make_label(IDC_STATUS);
@@ -1373,8 +1388,10 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_SEG3: open_page(3); return 0;
                 case IDC_SEG4: open_page(4); return 0;
                 case IDC_SEG5: open_page(PAGE_HOME); return 0;
+                case IDC_SEG6: open_page(PAGE_PALEN1X); return 0;
                 case IDC_HOME_SETUP: run_setup(); return 0;
                 case IDC_ALT_OPEN: if (g->alt_ready) open_altserver(); else run_setup(); return 0;
+                case IDC_PALEN_OPEN: ShellExecuteA(g->hwnd, "open", "https://github.com/palera1n/palen1x", nullptr, nullptr, SW_SHOWNORMAL); return 0;
                 case IDC_JIT_TOGGLE: toggle_jit(); return 0;
                 case IDC_STIK: set_up_stikdebug(); return 0;
                 case IDC_JIT_APP: if (code == CBN_SELCHANGE) refresh_jit(); return 0;
