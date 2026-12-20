@@ -53,7 +53,8 @@ sentence about the result. The technical log opens with **Show details**.
   StikDebug for JIT without the PC.
 - A dedicated **checkm8 / pongoOS / Project Sandcastle** page for A7–A11 devices:
   pwned-DFU orchestration, a pongoOS prompt, and one picker for boot images,
-  Sandcastle images included.
+  Sandcastle images included, plus a **Set up checkm8** button that builds the
+  Linux helper (`gaster`) into its own WSL distribution.
 - An **Install apps** page that checks the prerequisites and opens the real
   AltServer for Windows, where you pick the `.ipa` and sign in. The kit never asks
   for your Apple ID.
@@ -262,9 +263,13 @@ what you already have and installs:
 By continuing you accept the licenses of these packages. You can deselect them on the
 components page, and run the setup again later from the start page of the app.
 
-**checkm8 is only prepared, not finished.** `gaster` and `ipwndfu` have no official
-Windows build, so they are not installed. You need WSL2 with a Linux build of one of
-them, and an A7 to A11 device.
+**checkm8 runs through a Linux helper.** `gaster` and `ipwndfu` have no official
+Windows build. **Set up checkm8** on the checkm8 page installs usbipd-win and builds
+`gaster` (a pinned commit) into its own `Ubuntu-24.04` WSL distribution, so your own
+`KryonBuild` or other distros stay untouched. You still need an A7 to A11 device, and
+the actual exploit is run by hand: put the device in DFU, attach it with
+`usbipd attach --wsl`, then `wsl -d Ubuntu-24.04 -u root gaster pwn`. The button shows
+these steps once the helper is built.
 
 Uninstalling removes the kit and the tools it downloaded. iTunes, iCloud, AltServer and
 usbipd-win stay and can be removed in *Apps & features*. Backups in
@@ -355,8 +360,11 @@ context). It keeps the exploit, the pongoOS shell and image booting in one place
   promise your specific device boots.
 
 On Windows the exploit and pongoOS talk to the device over USB, which needs a
-bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. If `gaster`, `ipwndfu` or
-`pongoterm` is missing, the app says so instead of pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
+bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. **Set up checkm8** builds `gaster`
+into an `Ubuntu-24.04` WSL distribution and installs usbipd-win for you; the device is
+reached the easy way from recovery to DFU (e.g. palera1n's DFU helper), attached with
+`usbipd attach --wsl`, then pwned with `wsl -d Ubuntu-24.04 -u root gaster pwn`. If
+`gaster`, `ipwndfu` or `pongoterm` is missing, the app says so instead of pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
 are covered by the self-tests.
 
 ## AltStore sideloading

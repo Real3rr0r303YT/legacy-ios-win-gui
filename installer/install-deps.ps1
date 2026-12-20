@@ -7,6 +7,7 @@ param(
     [switch]$UsbBridge,     # also install usbipd-win (checkm8 via WSL2)
     [switch]$BridgeOnly,    # nothing but usbipd-win
     [switch]$StikDebug,     # nothing but the StikDebug app, saved to Downloads
+    [switch]$Checkm8,       # nothing but the checkm8 helper (gaster) in its own WSL distro
     [switch]$NoPause        # do not wait for a key after an error
 )
 $ErrorActionPreference = 'Stop'
@@ -47,6 +48,11 @@ $ddiFiles = [ordered]@{
 # JIT on the device itself. Signed and installed by the user with AltServer.
 $stikUrl = 'https://github.com/StikDebug/StikDebug/releases/download/3.4.0/StikDebug-3.4.0.ipa'
 $stikSha = '15267b067ee7c7db6d43208fbb644402ee022bc27d1b26ef16247306e88a00aa'
+
+# checkm8 has no Windows build, so gaster is built from source into its own WSL distro.
+$cm8Distro = 'Ubuntu-24.04'
+$gasterUrl = 'https://github.com/0x7ff/gaster'
+$gasterCommit = '7fffffff38a1bed1cdc1c5bae0df70f14395129b'
 
 function Step([string]$Name, [scriptblock]$Action) {
     Write-Host "`n> $Name" -ForegroundColor Cyan
@@ -137,6 +143,28 @@ function Save-StikDebug {
     Move-Item $part $target -Force
 }
 
+function Install-Checkm8Linux {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+        throw 'WSL is missing. Run "wsl --install" once, restart Windows, then press this again.'
+    }
+    $env:WSL_UTF8 = '1'
+    $ErrorActionPreference = 'Continue'  # wsl, git and apt write progress to stderr; judge by exit code
+    $have = @(wsl.exe -l -q 2>$null | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($have -notcontains $cm8Distro) {
+        Write-Host "  installing $cm8Distro (a few hundred MB, first time only)"
+        wsl.exe --install -d $cm8Distro --no-launch --web-download | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "could not install $cm8Distro. If WSL was just enabled, restart Windows and press this again." }
+    } else { Write-Host '  distribution already there' }
+    # Build target 'libusb' is gaster's non-macOS path; xxd generates its payload headers.
+    # One bash -c line, not a here-string: a CRLF script over stdin breaks the shell.
+    $build = "export DEBIAN_FRONTEND=noninteractive && apt-get update && " +
+             "apt-get install -y build-essential libusb-1.0-0-dev libssl-dev pkg-config git ca-certificates xxd && " +
+             "rm -rf /opt/gaster && git clone -q $gasterUrl /opt/gaster && cd /opt/gaster && git -c advice.detachedHead=false checkout -q $gasterCommit && " +
+             "{ make clean >/dev/null 2>&1 || true; } && make libusb && install -m755 gaster /usr/local/bin/gaster"
+    wsl.exe -d $cm8Distro -u root -- bash -c $build
+    if ($LASTEXITCODE -ne 0) { throw 'building gaster inside WSL did not work' }
+}
+
 function Install-AppleUsbDriver {
     $devices = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^USB\\VID_05AC&PID_12[0-9A-F]{2}\\')
     if (-not $devices) { Write-Host '  no iPhone or iPad connected, iTunes brings the driver along'; return }
@@ -163,6 +191,11 @@ function Install-AppleUsbDriver {
 Write-Host 'Legacy iOS Kit - setup' -ForegroundColor White
 if ($StikDebug) {
     Step 'StikDebug' { Save-StikDebug }
+    exit $script:failed.Count
+}
+if ($Checkm8) {
+    Step 'usbipd-win (USB bridge)' { Install-WingetPackage 'dorssel.usbipd-win' }
+    Step 'checkm8 helper (gaster in WSL)' { Install-Checkm8Linux }
     exit $script:failed.Count
 }
 if (-not $BridgeOnly) {

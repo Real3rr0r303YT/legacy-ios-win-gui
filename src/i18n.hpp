@@ -25,6 +25,7 @@ std::string T(const std::string& en, std::initializer_list<std::string> args = {
 extern const char* const HELP_APPS;
 extern const char* const HELP_STIK_INSTALL;
 extern const char* const HELP_STIK_USE;
+extern const char* const HELP_CM8_SETUP;
 
 // For the self-tests: one row per text, one column per language, English first.
 const std::vector<std::vector<const char*>>& translation_table();

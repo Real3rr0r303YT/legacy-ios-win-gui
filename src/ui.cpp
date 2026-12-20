@@ -57,7 +57,7 @@ enum {
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_JIT_TITLE = 1200, IDC_JIT_HINT, IDC_JIT_APP, IDC_JIT_TOGGLE, IDC_JIT_TERM,
     IDC_STIK, IDC_STIK_HINT,
-    IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
+    IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_CM8_SETUP, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN,
     IDC_TOOLS_TERM = 1300, IDC_TOOLS_RESCAN, IDC_TOOLS_COUNT,
     IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ, IDC_ALT_OPEN, IDC_ALT_STATUS,
@@ -128,7 +128,7 @@ struct App {
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
-    HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, pongo_prompt = nullptr,
+    HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, cm8_setup = nullptr, pongo_prompt = nullptr,
          pongo_cmd = nullptr, pongo_send = nullptr, boot_pick = nullptr,
          boot_edit = nullptr, boot_run = nullptr;
     HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr,
@@ -149,6 +149,7 @@ struct App {
     JitInfo jit_info;
     std::string jit_message;  // translation key, replaces the computed hint
     bool stik_download = false;  // the running tool fetches StikDebug
+    bool checkm8_setup = false;  // the running setup builds gaster in WSL
     bool alt_ready = false;   // false: the button on that page starts the setup
 
     std::thread poll;
@@ -677,11 +678,12 @@ void refresh_checkm8() {
     if (pwned) hint = T("checkm8 worked. Do not unplug the device.");
     else if (!dfu && d.model.empty()) hint = summarize_device(d).hint;
     else if (!dfu && !capable) hint = T("checkm8 does not work on this model, it needs an A7 to A11 chip.");
-    else if (!tool) hint = T("{0} is not installed. There is no official Windows version, it needs a bridge to Linux (WSL2).", {"gaster"});
+    else if (!tool) hint = T("checkm8 needs a Linux helper. Press \"Set up checkm8\" to install it.");
     else if (dfu) hint = T("Ready. Press \"Run checkm8\".");
     else hint = T("Hold the buttons for your model until the screen stays black. The top of this window then shows DFU.");
     set_text_if_changed(g->cm8_hint, hint);
     EnableWindow(g->cm8_pwn, dfu && !pwned && tool && !g->runner.running());
+    EnableWindow(g->cm8_setup, !g->setup_running && !g->runner.running());
 }
 
 // ------------------------------------------------------------------------ JIT
@@ -843,13 +845,13 @@ void set_up_stikdebug() {
     refresh_jit();
 }
 
-// Runs the script with admin rights; it has its own progress window.
-void run_setup() {
+// Runs the installer's script elevated with extra switches; it shows its own window.
+bool run_setup_elevated(std::vector<std::string> extra) {
     std::vector<std::string> cmd = setup_command();
-    if (cmd.empty()) return;
+    if (cmd.empty()) return false;
     const std::string exe = cmd[0];
     cmd.erase(cmd.begin());
-    cmd.push_back("-UsbBridge");
+    cmd.insert(cmd.end(), extra.begin(), extra.end());
     const std::string args = build_command_line(cmd);
     SHELLEXECUTEINFOA sei{};
     sei.cbSize = sizeof(sei);
@@ -861,11 +863,9 @@ void run_setup() {
     sei.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExA(&sei) || !sei.hProcess) {
         MessageBoxA(g->hwnd, T("Setup was not started.").c_str(), T("Setup").c_str(), MB_ICONINFORMATION);
-        return;
+        return false;
     }
     g->setup_running = true;
-    refresh_home();
-    check_alt_prereqs();
     std::thread([hwnd = g->hwnd, process = sei.hProcess] {
         WaitForSingleObject(process, INFINITE);
         DWORD rc = 1;
@@ -873,6 +873,20 @@ void run_setup() {
         CloseHandle(process);
         PostMessageA(hwnd, WM_APP_SETUP, rc, 0);
     }).detach();
+    return true;
+}
+
+// Installs everything plus the USB bridge for checkm8; needs admin.
+void run_setup() {
+    if (run_setup_elevated({"-UsbBridge"})) { refresh_home(); check_alt_prereqs(); }
+}
+
+// Builds the checkm8 helper (gaster) into its own WSL distribution; needs admin.
+void set_up_checkm8() {
+    if (g->setup_running || g->runner.running()) return;
+    g->checkm8_setup = true;
+    if (run_setup_elevated({"-Checkm8"})) refresh_checkm8();
+    else g->checkm8_setup = false;
 }
 
 // ---------------------------------------------------------------- layout
@@ -952,7 +966,7 @@ void layout() {
         place(g->cm8_hint, cx, y, cw, 40); y += 44;
         const int th = term_height(5, y, 126);
         place(g->cm8_term, cx, y, cw, th); y += th + 10;
-        place(g->cm8_pwn, cx, y, 260, 34); y += 44;
+        place(g->cm8_pwn, cx, y, 260, 34); place(g->cm8_setup, cx + 272, y, 260, 34); y += 44;
         place(g->pongo_prompt, cx, y + 6, 80, 22);
         place(g->pongo_cmd, cx + 80, y + 2, cw - 280, 240);
         place(g->pongo_send, cx + cw - 190, y, 190, 30); y += 40;
@@ -1059,7 +1073,7 @@ void apply_language() {
     const struct { HWND h; const char* text; } texts[] = {
         {g->home_ask, "What do you want to do?"}, {g->home_setup_head, "Setup"},
         {g->run, "Run"}, {g->cancel, "Cancel"}, {g->browse, "Choose IPSW file..."},
-        {g->cm8_pwn, "Run checkm8"}, {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
+        {g->cm8_pwn, "Run checkm8"}, {g->cm8_setup, "Set up checkm8 (WSL)"}, {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
         {g->pongo_send, "Send command"}, {g->boot_pick, "Click here and go to your file you want to boot"},
         {g->boot_run, "Boot"}, {g->alt_notes, HELP_APPS}, {g->tools_rescan, "Check again"},
         {g->chk_out, "Output"}, {g->chk_err, "Errors"}, {g->chk_sys, "System"},
@@ -1134,6 +1148,7 @@ void create_controls() {
     g->cm8_hint = make_label(IDC_CM8_HINT);
     g->cm8_term = make_term(IDC_CM8_TERM);
     g->cm8_pwn  = make_button(IDC_CM8_PWN);
+    g->cm8_setup = make_button(IDC_CM8_SETUP);
     g->pongo_prompt = make_label(IDC_PONGO_PROMPT);
     set_text(g->pongo_prompt, "pongoOS>");
     g->pongo_cmd = make("COMBOBOX", "", CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL, IDC_PONGO_CMD);
@@ -1143,7 +1158,7 @@ void create_controls() {
     g->boot_pick = make_button(IDC_BOOT_PICK);
     g->boot_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT);
     g->boot_run = make_button(IDC_BOOT_RUN);
-    g->page_ctrls[1] = {g->cm8_hint, g->cm8_term, g->cm8_pwn, g->pongo_prompt, g->pongo_cmd, g->pongo_send,
+    g->page_ctrls[1] = {g->cm8_hint, g->cm8_term, g->cm8_pwn, g->cm8_setup, g->pongo_prompt, g->pongo_cmd, g->pongo_send,
                         g->boot_pick, g->boot_edit, g->boot_run};
 
     // page 2 - JIT
@@ -1308,6 +1323,11 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             refresh_home();
             refresh_tools();
             check_alt_prereqs();
+            refresh_checkm8();
+            if (std::exchange(g->checkm8_setup, false) && w == 0) {
+                MessageBoxA(h, T(HELP_CM8_SETUP).c_str(), "checkm8", MB_ICONINFORMATION);
+                return 0;
+            }
             MessageBoxA(h, T(w == 0 ? "Setup is finished." : "Setup did not finish. Try it again.").c_str(),
                         T("Setup").c_str(), w == 0 ? MB_ICONINFORMATION : MB_ICONWARNING);
             return 0;
@@ -1335,6 +1355,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_JIT_APP: if (code == CBN_SELCHANGE) refresh_jit(); return 0;
                 case IDOK: if (GetParent(GetFocus()) == g->pongo_cmd) run_pongo_step("pongocmd"); return 0;  // Enter key
                 case IDC_CM8_PWN: run_pongo_step(g->tools.present("gaster") ? "pwn" : "pwn_ipwndfu"); return 0;
+                case IDC_CM8_SETUP: set_up_checkm8(); return 0;
                 case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;
                 case IDC_BOOT_PICK: browse_into(g->boot_edit, "IMG4, IM4P, IMG, BIN, MACHO, RAW, DMG\0*.img4;*.im4p;*.img;*.bin;*.macho;*.raw;*.dmg\0*.*\0*.*\0"); return 0;
                 case IDC_BOOT_RUN: run_pongo_step("bootimg"); return 0;
