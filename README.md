@@ -78,7 +78,7 @@ sentence about the result. The technical log opens with **Show details**.
 | `irecovery`, `ideviceinfo`, `idevicepair`, `iproxy`, `idevicebackup2`, `ideviceenterrecovery` | ✅ (usually) | libimobiledevice / libirecovery have working native Windows builds. |
 | `tsschecker` (SHSH) | ✅ (usually) | Native Windows builds exist. |
 | `idevicerestore`, `futurerestore` | ⚠️ bridge | Best run via MSYS2/MinGW or WSL2 with USB passthrough. |
-| `gaster`, `ipwndfu` (checkm8/limera1n) | ⚠️ bridge | checkm8 needs low-level USB/DFU access; practically Linux-side (WSL2 + `usbipd-win`, or a Linux box). |
+| `gaster`, `ipwndfu` (checkm8/limera1n) | ⚠️ bridge | checkm8 needs low-level USB/DFU access. WSL2 + `usbipd-win` runs the exploit up to "Checkmate!", but the pwned-DFU reconnect does not survive USB-over-IP; for a full jailbreak use [palen1x](https://github.com/palera1n/palen1x) (USB boot) or a Linux box. |
 
 The **Tools** page shows which tools were found on your machine and what each one does. Nothing is faked: if a tool
 is missing, the matching workflow step reports exactly that instead of pretending
@@ -88,8 +88,13 @@ to work.
 
 - **MSYS2 / MinGW** — run the POSIX builds under an MSYS environment.
 - **WSL2 + [`usbipd-win`](https://github.com/dorssel/usbipd-win)** — attach the
-  USB device into a Linux distro and run the Linux binaries there. This is the
-  most reliable route for checkm8/DFU work.
+  USB device into a Linux distro and run the Linux binaries there. Good for
+  restores and for running checkm8 up to "Checkmate!", but the pwned-DFU reconnect
+  does not reliably survive the USB-over-IP latency, so the jailbreak itself loops.
+- **[palen1x](https://github.com/palera1n/palen1x) (USB boot) or a native Linux
+  machine** — the reliable route for the actual checkm8 jailbreak: palera1n runs
+  with direct USB access, so the pwned-DFU reconnect succeeds. The in-app
+  **palen1x** page links to it.
 
 ---
 
