@@ -7,7 +7,9 @@ param(
     [switch]$UsbBridge,     # also install usbipd-win (checkm8 via WSL2)
     [switch]$BridgeOnly,    # nothing but usbipd-win
     [switch]$StikDebug,     # nothing but the StikDebug app, saved to Downloads
-    [switch]$Checkm8,       # nothing but the checkm8 helper (gaster) in its own WSL distro
+    [switch]$Checkm8,       # nothing but the checkm8 helpers (gaster + palera1n) in their own WSL distro
+    [switch]$Palera1n,      # run palera1n (jailbreak) over checkm8 in WSL; with -Rootful for fakefs
+    [switch]$Rootful,       # palera1n rootful (fakefs) instead of the default rootless
     [switch]$NoPause        # do not wait for a key after an error
 )
 $ErrorActionPreference = 'Stop'
@@ -53,6 +55,8 @@ $stikSha = '15267b067ee7c7db6d43208fbb644402ee022bc27d1b26ef16247306e88a00aa'
 $cm8Distro = 'Ubuntu-24.04'
 $gasterUrl = 'https://github.com/0x7ff/gaster'
 $gasterCommit = '7fffffff38a1bed1cdc1c5bae0df70f14395129b'
+$palera1nUrl = 'https://github.com/palera1n/palera1n/releases/download/v2.4/palera1n-linux-x86_64'
+$palera1nSha = 'ea531df933c0c8edab25ecb8f43faedd010177484482bb3744eaa4cf1cd48658'
 
 function Step([string]$Name, [scriptblock]$Action) {
     Write-Host "`n> $Name" -ForegroundColor Cyan
@@ -165,6 +169,51 @@ function Install-Checkm8Linux {
     if ($LASTEXITCODE -ne 0) { throw 'building gaster inside WSL did not work' }
 }
 
+# Drops the pinned palera1n Linux binary into the same WSL distro, SHA-256 checked.
+function Install-Palera1nLinux {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'WSL is missing.' }
+    $env:WSL_UTF8 = '1'
+    $ErrorActionPreference = 'Continue'  # curl writes progress to stderr; judge by exit code
+    $get = "curl -fsSL -o /usr/local/bin/palera1n '$palera1nUrl' && " +
+           "echo '$palera1nSha  /usr/local/bin/palera1n' | sha256sum -c - && " +
+           "chmod 755 /usr/local/bin/palera1n"
+    wsl.exe -d $cm8Distro -u root -- bash -c $get
+    if ($LASTEXITCODE -ne 0) { throw 'installing palera1n inside WSL did not work' }
+}
+
+# Runs palera1n over checkm8 in WSL, bridging the connected device with usbipd.
+# Interactive: palera1n drives the user through recovery and DFU in this window.
+function Invoke-Palera1n([bool]$rootful) {
+    foreach ($c in 'wsl.exe', 'usbipd') {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { throw "$c is missing. Run 'Set up checkm8' first." }
+    }
+    $env:WSL_UTF8 = '1'
+    $ErrorActionPreference = 'Continue'
+    if (@(wsl.exe -l -q 2>$null | ForEach-Object { $_.Trim() }) -notcontains $cm8Distro) {
+        throw "The $cm8Distro distribution is missing. Run 'Set up checkm8' first."
+    }
+    wsl.exe -d $cm8Distro -u root -- test -x /usr/local/bin/palera1n
+    if ($LASTEXITCODE -ne 0) { throw "palera1n is not installed in WSL. Run 'Set up checkm8' first." }
+    # The connected Apple device, by its USB vendor id (works in normal, recovery and DFU).
+    $apple = @((usbipd state | ConvertFrom-Json).Devices | Where-Object { $_.InstanceId -like '*VID_05AC*' })
+    if (-not $apple) { throw 'No Apple device on USB. Connect the iPhone and try again.' }
+    $busid = $apple[0].BusId
+    usbipd bind --busid $busid --force 2>$null   # first time needs this; harmless after
+    # Auto-attach in the background so the bridge survives the recovery/DFU re-enumerations.
+    $job = Start-Job -ScriptBlock {
+        param($b, $d) usbipd attach --wsl --busid $b --distribution $d --auto-attach
+    } -ArgumentList $busid, $cm8Distro
+    Start-Sleep 2
+    try {
+        $flag = if ($rootful) { '-f' } else { '-l' }
+        Write-Host "Starting palera1n $flag. Follow its steps (it reboots to recovery, then asks for DFU)." -ForegroundColor Cyan
+        wsl.exe -d $cm8Distro -u root -- /usr/local/bin/palera1n $flag
+    } finally {
+        Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
+        usbipd detach --busid $busid 2>$null
+    }
+}
+
 function Install-AppleUsbDriver {
     $devices = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^USB\\VID_05AC&PID_12[0-9A-F]{2}\\')
     if (-not $devices) { Write-Host '  no iPhone or iPad connected, iTunes brings the driver along'; return }
@@ -193,9 +242,17 @@ if ($StikDebug) {
     Step 'StikDebug' { Save-StikDebug }
     exit $script:failed.Count
 }
+if ($Palera1n) {
+    Write-Host "`n> palera1n $(if ($Rootful) { 'rootful' } else { 'rootless' })" -ForegroundColor Cyan
+    try { Invoke-Palera1n $Rootful.IsPresent }
+    catch { Write-Host "  FAILED: $($_.Exception.Message)" -ForegroundColor Red }
+    if (-not $NoPause) { Read-Host 'Press Enter to close' | Out-Null }
+    exit 0
+}
 if ($Checkm8) {
     Step 'usbipd-win (USB bridge)' { Install-WingetPackage 'dorssel.usbipd-win' }
     Step 'checkm8 helper (gaster in WSL)' { Install-Checkm8Linux }
+    Step 'palera1n (jailbreak, in WSL)' { Install-Palera1nLinux }
     exit $script:failed.Count
 }
 if (-not $BridgeOnly) {

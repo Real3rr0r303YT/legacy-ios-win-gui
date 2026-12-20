@@ -57,7 +57,7 @@ enum {
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_JIT_TITLE = 1200, IDC_JIT_HINT, IDC_JIT_APP, IDC_JIT_TOGGLE, IDC_JIT_TERM,
     IDC_STIK, IDC_STIK_HINT,
-    IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_CM8_SETUP, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
+    IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_CM8_SETUP, IDC_CM8_ROOTFUL, IDC_CM8_ROOTLESS, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN,
     IDC_TOOLS_TERM = 1300, IDC_TOOLS_RESCAN, IDC_TOOLS_COUNT,
     IDC_ALT_NOTES = 1350, IDC_ALT_PREREQ, IDC_ALT_OPEN, IDC_ALT_STATUS,
@@ -128,7 +128,8 @@ struct App {
     HWND wf_list = nullptr, step_list = nullptr, wf_summary = nullptr,
          step_detail = nullptr, param_edit = nullptr, browse = nullptr,
          run = nullptr, cancel = nullptr;
-    HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, cm8_setup = nullptr, pongo_prompt = nullptr,
+    HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, cm8_setup = nullptr,
+         cm8_rootful = nullptr, cm8_rootless = nullptr, pongo_prompt = nullptr,
          pongo_cmd = nullptr, pongo_send = nullptr, boot_pick = nullptr,
          boot_edit = nullptr, boot_run = nullptr;
     HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr,
@@ -150,6 +151,7 @@ struct App {
     std::string jit_message;  // translation key, replaces the computed hint
     bool stik_download = false;  // the running tool fetches StikDebug
     bool checkm8_setup = false;  // the running setup builds gaster in WSL
+    bool palera1n_run = false;   // the running elevated job is a palera1n jailbreak, not setup
     bool alt_ready = false;   // false: the button on that page starts the setup
 
     std::thread poll;
@@ -684,6 +686,8 @@ void refresh_checkm8() {
     set_text_if_changed(g->cm8_hint, hint);
     EnableWindow(g->cm8_pwn, dfu && !pwned && tool && !g->runner.running());
     EnableWindow(g->cm8_setup, !g->setup_running && !g->runner.running());
+    EnableWindow(g->cm8_rootful, !g->setup_running && !g->runner.running());
+    EnableWindow(g->cm8_rootless, !g->setup_running && !g->runner.running());
 }
 
 // ------------------------------------------------------------------------ JIT
@@ -889,6 +893,20 @@ void set_up_checkm8() {
     else g->checkm8_setup = false;
 }
 
+// Runs palera1n (over checkm8, in WSL) in a visible elevated console; needs admin.
+// Warns first because a jailbreak modifies the device.
+void launch_palera1n(bool rootful) {
+    if (g->setup_running || g->runner.running()) return;
+    if (MessageBoxA(g->hwnd, T(HELP_PALERA1N).c_str(),
+                    T(rootful ? "Rootful jailbreak (palera1n)" : "Rootless jailbreak (palera1n)").c_str(),
+                    MB_OKCANCEL | MB_ICONWARNING) != IDOK) return;
+    std::vector<std::string> extra = {"-Palera1n"};
+    if (rootful) extra.push_back("-Rootful");
+    g->palera1n_run = true;
+    if (run_setup_elevated(extra)) refresh_checkm8();
+    else g->palera1n_run = false;
+}
+
 // ---------------------------------------------------------------- layout
 void show_page(int p) {
     g->page = p;
@@ -967,6 +985,7 @@ void layout() {
         const int th = term_height(5, y, 126);
         place(g->cm8_term, cx, y, cw, th); y += th + 10;
         place(g->cm8_pwn, cx, y, 260, 34); place(g->cm8_setup, cx + 272, y, 260, 34); y += 44;
+        place(g->cm8_rootful, cx, y, 260, 34); place(g->cm8_rootless, cx + 272, y, 260, 34); y += 44;
         place(g->pongo_prompt, cx, y + 6, 80, 22);
         place(g->pongo_cmd, cx + 80, y + 2, cw - 280, 240);
         place(g->pongo_send, cx + cw - 190, y, 190, 30); y += 40;
@@ -1073,7 +1092,9 @@ void apply_language() {
     const struct { HWND h; const char* text; } texts[] = {
         {g->home_ask, "What do you want to do?"}, {g->home_setup_head, "Setup"},
         {g->run, "Run"}, {g->cancel, "Cancel"}, {g->browse, "Choose IPSW file..."},
-        {g->cm8_pwn, "Run checkm8"}, {g->cm8_setup, "Set up checkm8 (WSL)"}, {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
+        {g->cm8_pwn, "Run checkm8"}, {g->cm8_setup, "Set up checkm8 (WSL)"},
+        {g->cm8_rootful, "Rootful jailbreak (palera1n)"}, {g->cm8_rootless, "Rootless jailbreak (palera1n)"},
+        {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
         {g->pongo_send, "Send command"}, {g->boot_pick, "Click here and go to your file you want to boot"},
         {g->boot_run, "Boot"}, {g->alt_notes, HELP_APPS}, {g->tools_rescan, "Check again"},
         {g->chk_out, "Output"}, {g->chk_err, "Errors"}, {g->chk_sys, "System"},
@@ -1149,6 +1170,8 @@ void create_controls() {
     g->cm8_term = make_term(IDC_CM8_TERM);
     g->cm8_pwn  = make_button(IDC_CM8_PWN);
     g->cm8_setup = make_button(IDC_CM8_SETUP);
+    g->cm8_rootful = make_button(IDC_CM8_ROOTFUL);
+    g->cm8_rootless = make_button(IDC_CM8_ROOTLESS);
     g->pongo_prompt = make_label(IDC_PONGO_PROMPT);
     set_text(g->pongo_prompt, "pongoOS>");
     g->pongo_cmd = make("COMBOBOX", "", CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL, IDC_PONGO_CMD);
@@ -1158,7 +1181,8 @@ void create_controls() {
     g->boot_pick = make_button(IDC_BOOT_PICK);
     g->boot_edit = make("EDIT", "", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, IDC_BOOT_EDIT);
     g->boot_run = make_button(IDC_BOOT_RUN);
-    g->page_ctrls[1] = {g->cm8_hint, g->cm8_term, g->cm8_pwn, g->cm8_setup, g->pongo_prompt, g->pongo_cmd, g->pongo_send,
+    g->page_ctrls[1] = {g->cm8_hint, g->cm8_term, g->cm8_pwn, g->cm8_setup, g->cm8_rootful, g->cm8_rootless,
+                        g->pongo_prompt, g->pongo_cmd, g->pongo_send,
                         g->boot_pick, g->boot_edit, g->boot_run};
 
     // page 2 - JIT
@@ -1324,6 +1348,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             refresh_tools();
             check_alt_prereqs();
             refresh_checkm8();
+            if (std::exchange(g->palera1n_run, false)) return 0;  // the console showed the result
             if (std::exchange(g->checkm8_setup, false) && w == 0) {
                 MessageBoxA(h, T(HELP_CM8_SETUP).c_str(), "checkm8", MB_ICONINFORMATION);
                 return 0;
@@ -1356,6 +1381,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDOK: if (GetParent(GetFocus()) == g->pongo_cmd) run_pongo_step("pongocmd"); return 0;  // Enter key
                 case IDC_CM8_PWN: run_pongo_step(g->tools.present("gaster") ? "pwn" : "pwn_ipwndfu"); return 0;
                 case IDC_CM8_SETUP: set_up_checkm8(); return 0;
+                case IDC_CM8_ROOTFUL: launch_palera1n(true); return 0;
+                case IDC_CM8_ROOTLESS: launch_palera1n(false); return 0;
                 case IDC_PONGO_SEND: run_pongo_step("pongocmd"); return 0;
                 case IDC_BOOT_PICK: browse_into(g->boot_edit, "IMG4, IM4P, IMG, BIN, MACHO, RAW, DMG\0*.img4;*.im4p;*.img;*.bin;*.macho;*.raw;*.dmg\0*.*\0*.*\0"); return 0;
                 case IDC_BOOT_RUN: run_pongo_step("bootimg"); return 0;

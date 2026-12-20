@@ -361,11 +361,33 @@ context). It keeps the exploit, the pongoOS shell and image booting in one place
 
 On Windows the exploit and pongoOS talk to the device over USB, which needs a
 bridge: **WSL2 + usbipd-win**, or **MSYS2/MinGW**. **Set up checkm8** builds `gaster`
-into an `Ubuntu-24.04` WSL distribution and installs usbipd-win for you; the device is
+and installs the pinned **palera1n** Linux binary into an `Ubuntu-24.04` WSL
+distribution and installs usbipd-win for you; the device is
 reached the easy way from recovery to DFU (e.g. palera1n's DFU helper), attached with
 `usbipd attach --wsl`, then pwned with `wsl -d Ubuntu-24.04 -u root gaster pwn`. If
 `gaster`, `ipwndfu` or `pongoterm` is missing, the app says so instead of pretending it ran. The command builders live in `core.cpp` (`pongo_steps()`) and
 are covered by the self-tests.
+
+### Jailbreak with palera1n (rootful / rootless)
+
+The checkm8 page has two buttons that drive **palera1n** (a checkm8-based jailbreak)
+over the same WSL bridge:
+
+- **Rootless jailbreak (palera1n)** — runs `palera1n -l` (the default and
+  recommended mode; the overlay lives in `/var/jb`, no FakeFS).
+- **Rootful jailbreak (palera1n)** — runs `palera1n -f`, which boots a FakeFS copy
+  of the system volume. The first rootful run builds that copy (`palera1n -c`) and
+  needs several GB of free space; rootful is being phased out upstream.
+
+Both open an elevated console, bind and `usbipd attach --wsl --auto-attach` the
+connected Apple device (so the bridge survives the recovery/DFU re-enumerations),
+and then hand over to palera1n, which guides you through DFU. This is **tethered**
+(re-run after every power-off) and only works on **A7–A11** chips; turn the device
+passcode off and back up first. Undo a jailbreak with `palera1n --force-revert`
+(add `-f` for rootful). The install (pinned `v2.4`, SHA-256 checked) and the run
+path live in `installer/install-deps.ps1`; the buttons are wired in `ui.cpp`
+(`launch_palera1n`). The WSL + usbipd route is finicky — if the attach drops when
+the device switches mode, re-run the button.
 
 ## AltStore sideloading
 
