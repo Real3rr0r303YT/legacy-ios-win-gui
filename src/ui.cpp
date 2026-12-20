@@ -56,6 +56,7 @@ enum {
     IDC_WF_LIST = 1100, IDC_STEP_LIST, IDC_WF_SUMMARY, IDC_STEP_DETAIL,
     IDC_PARAM_EDIT, IDC_BROWSE, IDC_RUN, IDC_CANCEL_RUN,
     IDC_JIT_TITLE = 1200, IDC_JIT_HINT, IDC_JIT_APP, IDC_JIT_TOGGLE, IDC_JIT_TERM,
+    IDC_STIK, IDC_STIK_HINT,
     IDC_CM8_HINT = 1250, IDC_CM8_TERM, IDC_CM8_PWN, IDC_PONGO_PROMPT, IDC_PONGO_CMD, IDC_PONGO_SEND,
     IDC_BOOT_PICK, IDC_BOOT_EDIT, IDC_BOOT_RUN,
     IDC_TOOLS_TERM = 1300, IDC_TOOLS_RESCAN, IDC_TOOLS_COUNT,
@@ -96,7 +97,7 @@ const UINT WM_APP_JIT_INFO = WM_APP + 6;  // lParam=JitInfo*
 
 const int TERM_ROW = 22;
 
-struct JitInfo { DevMode dev_mode = DevMode::Unknown; std::vector<std::string> apps; };
+struct JitInfo { DevMode dev_mode = DevMode::Unknown; bool loaded = false; std::vector<std::string> apps; };
 
 COLORREF mode_color(Mode m) {
     switch (m) {
@@ -130,7 +131,8 @@ struct App {
     HWND cm8_hint = nullptr, cm8_term = nullptr, cm8_pwn = nullptr, pongo_prompt = nullptr,
          pongo_cmd = nullptr, pongo_send = nullptr, boot_pick = nullptr,
          boot_edit = nullptr, boot_run = nullptr;
-    HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr;
+    HWND jit_title = nullptr, jit_hint = nullptr, jit_app = nullptr, jit_toggle = nullptr, jit_term = nullptr,
+         stik = nullptr, stik_hint = nullptr;
     HWND alt_notes = nullptr, alt_prereq = nullptr, alt_open = nullptr, alt_status = nullptr;
     HWND tools_term = nullptr, tools_rescan = nullptr, tools_count = nullptr;
     HWND log_filter = nullptr, chk_out = nullptr, chk_err = nullptr, chk_sys = nullptr,
@@ -146,6 +148,7 @@ struct App {
     JitState jit_state = JitState::Off;
     JitInfo jit_info;
     std::string jit_message;  // translation key, replaces the computed hint
+    bool stik_download = false;  // the running tool fetches StikDebug
     bool alt_ready = false;   // false: the button on that page starts the setup
 
     std::thread poll;
@@ -386,6 +389,7 @@ JitInfo poll_jit(const ToolRegistry& tools) {
     const std::string devmode = tools.resolve("idevicedevmodectl"), jit = tools.resolve("idevice-tools");
     if (!devmode.empty()) info.dev_mode = parse_dev_mode(run_capture({devmode, "list"}, 8000, &g->poll_stop));
     if (!jit.empty()) info.apps = parse_app_list(run_capture({jit, "instproxy", "lookup"}, 15000, &g->poll_stop));
+    info.loaded = !info.apps.empty();
     return info;
 }
 
@@ -690,12 +694,18 @@ void refresh_jit() {
                       GetFileAttributesA((ddi_dir() + "\\BuildManifest.plist").c_str()) != INVALID_FILE_ATTRIBUTES;
     const bool dev = g->jit_info.dev_mode == DevMode::On, dev_off = g->jit_info.dev_mode == DevMode::Off;
     const bool app = SendMessageA(g->jit_app, CB_GETCURSEL, 0, 0) >= 0;
+    const bool loaded = g->jit_info.loaded, stik = has_app(g->jit_info.apps, STIKDEBUG_ID),
+               clash = has_app(g->jit_info.apps, CLASH_MI_ID);
     set_term(g->jit_term, {
         check_row(device, T("Device"), device ? d.model : summarize_device(d).title),
         check_row(version, "iOS 17.4+", d.ios_version),
         check_row(tool, "idevice-tools", T(tool ? "installed" : "missing")),
         check_row(dev, T("Developer Mode"), dev ? T("on") : dev_off ? T("off") : "?"),
+        check_row(stik, "StikDebug", !loaded ? "?" : T(stik ? "installed" : "missing")),
+        check_row(clash, "Clash Mi", !loaded ? "?" : T(clash ? "installed" : "missing")),
     });
+    set_text_if_changed(g->stik, T(stik ? "StikDebug: next steps" : "Set up StikDebug"));
+    EnableWindow(g->stik, device && version && loaded && !g->runner.running());
     set_text_if_changed(g->jit_title, T(off ? "JIT is off" : g->jit_state == JitState::On ? "JIT is on" : "Please wait..."));
     std::string hint;
     if (!g->jit_message.empty()) hint = T(g->jit_message);
@@ -717,6 +727,7 @@ void show_jit_info(const JitInfo& info) {
         const std::string before = get_text(g->jit_app);
         SendMessageA(g->jit_app, CB_RESETCONTENT, 0, 0);
         int pick = info.apps.empty() ? -1 : 0;
+        if (info.apps.size() > 1 && has_app({info.apps[0]}, STIKDEBUG_ID)) pick = 1;  // nobody wants JIT for that one
         for (size_t i = 0; i < info.apps.size(); ++i) {
             SendMessageA(g->jit_app, CB_ADDSTRING, 0, (LPARAM)info.apps[i].c_str());
             if (info.apps[i] == before) pick = (int)i;
@@ -801,19 +812,45 @@ void refresh_home() {
     EnableWindow(g->home_setup, !g->setup_running);
 }
 
-// Runs the installer's script with admin rights; it has its own progress window.
-void run_setup() {
+// PowerShell with the installer's script as arguments; empty if the script is missing.
+std::vector<std::string> setup_command() {
     std::string tools_dir = App::bundled_tools_dir();
     std::string script = tools_dir.substr(0, tools_dir.size() - 5) + "install-deps.ps1";
     if (GetFileAttributesA(script.c_str()) == INVALID_FILE_ATTRIBUTES) {
         MessageBoxA(g->hwnd, T("A part of the kit is missing. Please install it again with the installer.").c_str(),
                     T("Setup").c_str(), MB_ICONWARNING);
-        return;
+        return {};
     }
     char sys[MAX_PATH];
     GetSystemDirectoryA(sys, MAX_PATH);
-    std::string exe = std::string(sys) + "\\WindowsPowerShell\\v1.0\\powershell.exe";
-    std::string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -ToolsDir \"" + tools_dir + "\" -UsbBridge";
+    return {std::string(sys) + "\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", script, "-ToolsDir", tools_dir};
+}
+
+// Gets StikDebug onto the device. AltServer signs it, because only the user may enter
+// the Apple ID; pairing and the VPN can only be done on the device.
+void set_up_stikdebug() {
+    if (has_app(g->jit_info.apps, STIKDEBUG_ID)) {
+        MessageBoxA(g->hwnd, T(HELP_STIK_USE).c_str(), "StikDebug", MB_ICONINFORMATION);
+        return;
+    }
+    if (g->runner.running()) return;
+    std::vector<std::string> cmd = setup_command();
+    if (cmd.empty()) return;
+    cmd.insert(cmd.end(), {"-StikDebug", "-NoPause"});
+    g->stik_download = true;
+    start_tool(cmd, "StikDebug");
+    refresh_jit();
+}
+
+// Runs the script with admin rights; it has its own progress window.
+void run_setup() {
+    std::vector<std::string> cmd = setup_command();
+    if (cmd.empty()) return;
+    const std::string exe = cmd[0];
+    cmd.erase(cmd.begin());
+    cmd.push_back("-UsbBridge");
+    const std::string args = build_command_line(cmd);
     SHELLEXECUTEINFOA sei{};
     sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -929,7 +966,10 @@ void layout() {
         place(g->jit_hint, cx, y, cw, 44); y += 50;
         place(g->jit_app, cx, y + 8, cw - 272, 300);
         place(g->jit_toggle, cx + cw - 260, y, 260, 44); y += 56;
-        place(g->jit_term, cx, y, cw, term_height(4, y, 0));
+        const int th = term_height(6, y, 44);
+        place(g->jit_term, cx, y, cw, th); y += th + 10;
+        place(g->stik, cx, y, 260, 34);
+        place(g->stik_hint, cx + 272, y + 7, cw - 272, 22);
     }
     {   // page 3 - install apps
         const int box = 4 * TERM_ROW + 4, y = bottom - box;
@@ -1019,7 +1059,7 @@ void apply_language() {
     const struct { HWND h; const char* text; } texts[] = {
         {g->home_ask, "What do you want to do?"}, {g->home_setup_head, "Setup"},
         {g->run, "Run"}, {g->cancel, "Cancel"}, {g->browse, "Choose IPSW file..."},
-        {g->cm8_pwn, "Run checkm8"},
+        {g->cm8_pwn, "Run checkm8"}, {g->stik_hint, "Turns JIT on directly on the device, without this PC."},
         {g->pongo_send, "Send command"}, {g->boot_pick, "Click here and go to your file you want to boot"},
         {g->boot_run, "Boot"}, {g->alt_notes, HELP_APPS}, {g->tools_rescan, "Check again"},
         {g->chk_out, "Output"}, {g->chk_err, "Errors"}, {g->chk_sys, "System"},
@@ -1112,11 +1152,13 @@ void create_controls() {
     g->jit_app = make("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, IDC_JIT_APP);
     g->jit_toggle = make_button(IDC_JIT_TOGGLE);
     g->jit_term = make_term(IDC_JIT_TERM);
+    g->stik = make_button(IDC_STIK);
+    g->stik_hint = make_label(IDC_STIK_HINT);
     SendMessageA(g->jit_title, WM_SETFONT, (WPARAM)g->font_title, TRUE);
     for (HWND h : {g->pongo_cmd, g->jit_app}) SetWindowTheme(h, L"DarkMode_CFD", nullptr);
     for (HWND h : {g->pongo_prompt, g->pongo_cmd, g->boot_edit, g->jit_app})
         SendMessageA(h, WM_SETFONT, (WPARAM)g->font_mono, TRUE);
-    g->page_ctrls[2] = {g->jit_title, g->jit_hint, g->jit_app, g->jit_toggle, g->jit_term};
+    g->page_ctrls[2] = {g->jit_title, g->jit_hint, g->jit_app, g->jit_toggle, g->jit_term, g->stik, g->stik_hint};
 
     // page 3 - install apps
     g->alt_notes = make_edit_ro(IDC_ALT_NOTES);
@@ -1194,10 +1236,10 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 SetTextColor((HDC)w, COL_TEXT);
                 return (LRESULT)g->br_term;
             }
-            const bool label = id == IDC_STATUS || id == IDC_JIT_TITLE || id == IDC_JIT_HINT || id == IDC_CM8_HINT ||
+            const bool label = id == IDC_STATUS || id == IDC_JIT_TITLE || id == IDC_JIT_HINT || id == IDC_STIK_HINT || id == IDC_CM8_HINT ||
                                id == IDC_PONGO_PROMPT || id == IDC_ALT_STATUS || id == IDC_TOOLS_COUNT;
             if (!label && (id < IDC_HOME_TITLE || id > IDC_HOME_STATUS)) return set_ctl_colors((HDC)w);
-            const bool quiet = id == IDC_HOME_HINT || id == IDC_HOME_STATUS || id == IDC_JIT_HINT;
+            const bool quiet = id == IDC_HOME_HINT || id == IDC_HOME_STATUS || id == IDC_JIT_HINT || id == IDC_STIK_HINT;
             const bool green = id == IDC_PONGO_PROMPT || (id == IDC_JIT_TITLE && g->jit_state == JitState::On);
             SetBkColor((HDC)w, COL_BG);
             SetTextColor((HDC)w, quiet ? COL_SUBTEXT : green ? COL_GREEN : COL_TEXT);
@@ -1227,6 +1269,12 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             refresh_checkm8();
             set_status(T(g->cancelled ? "Cancelled." : w == 0 ? "Done." : "That did not work. The details below show why."));
             if (w != 0 && !g->cancelled && g->page != PAGE_HOME) show_details(true);
+            refresh_jit();
+            if (std::exchange(g->stik_download, false) && w == 0 && !g->cancelled) {
+                open_altserver();
+                if (g->tools.present("altserver"))
+                    MessageBoxA(h, T(HELP_STIK_INSTALL).c_str(), "StikDebug", MB_ICONINFORMATION);
+            }
             return 0;
         }
         case WM_APP_DEVICE: {
@@ -1283,6 +1331,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 case IDC_HOME_SETUP: run_setup(); return 0;
                 case IDC_ALT_OPEN: if (g->alt_ready) open_altserver(); else run_setup(); return 0;
                 case IDC_JIT_TOGGLE: toggle_jit(); return 0;
+                case IDC_STIK: set_up_stikdebug(); return 0;
                 case IDC_JIT_APP: if (code == CBN_SELCHANGE) refresh_jit(); return 0;
                 case IDOK: if (GetParent(GetFocus()) == g->pongo_cmd) run_pongo_step("pongocmd"); return 0;  // Enter key
                 case IDC_CM8_PWN: run_pongo_step(g->tools.present("gaster") ? "pwn" : "pwn_ipwndfu"); return 0;

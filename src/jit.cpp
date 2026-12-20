@@ -38,6 +38,12 @@ bool looks_sideloaded(const std::string& id) {
     return id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", dot + 1) == std::string::npos;
 }
 
+bool has_app(const std::vector<std::string>& apps, const std::string& bundle_id) {
+    return std::any_of(apps.begin(), apps.end(), [&](const std::string& a) {
+        return a == bundle_id || (looks_sideloaded(a) && a.substr(0, a.rfind('.')) == bundle_id);
+    });
+}
+
 std::vector<std::string> parse_app_list(const std::string& text) {
     std::vector<std::string> apps;
     std::istringstream ss(text);

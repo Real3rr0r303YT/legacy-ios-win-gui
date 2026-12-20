@@ -16,6 +16,10 @@ bool jit_supported(const std::string& ios_version);  // iOS 17.4 or later
 bool needs_jit_handshake(const std::string& model, const std::string& ios_version);
 std::vector<std::string> parse_app_list(const std::string& text);  // sideloaded apps first
 bool looks_sideloaded(const std::string& bundle_id);  // ends with a team id, as AltStore does it
+// True if the app is in the list, with or without the team id of a sideload tool.
+bool has_app(const std::vector<std::string>& apps, const std::string& bundle_id);
+inline constexpr const char* STIKDEBUG_ID = "com.stik.stikdebug";  // JIT on the device itself
+inline constexpr const char* CLASH_MI_ID = "com.nebula.clashmi";   // the loopback VPN it needs
 
 enum class DevMode { Unknown, Off, On };
 DevMode parse_dev_mode(const std::string& text);

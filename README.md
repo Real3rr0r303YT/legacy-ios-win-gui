@@ -48,8 +48,9 @@ sentence about the result. The technical log opens with **Show details**.
   destructive or irreversible action.
 - A filterable, copyable, saveable **live log console** fed by real
   stdout/stderr streaming.
-- A **JIT** page with a single button, **Enable JIT** / **Disable JIT**, that works over
-  the USB cable without an extra app on the device.
+- A **JIT** page with one button, **Enable JIT** / **Disable JIT**, that works over the USB
+  cable without an extra app on the device, and a second one that helps to set up
+  StikDebug for JIT without the PC.
 - A dedicated **checkm8 / pongoOS / Project Sandcastle** page for A7–A11 devices:
   pwned-DFU orchestration, a pongoOS prompt, and one picker for boot images,
   Sandcastle images included.
@@ -193,8 +194,22 @@ Limits:
 - iOS cannot take JIT away from a running app, so **Disable JIT** closes the app.
 - On devices that need the open debugger, the app itself must support this way. Apps that
   send their own script still need StikDebug on the device.
-- This page has not been tested on a real device yet. Only its logic is covered, by a
-  scripted debugger in the self-tests.
+- Tested on one device, an iPad (A16) with iPadOS 27.2.1. The answers to the app's memory
+  requests are covered only by a scripted debugger in the self-tests.
+
+### JIT without the PC (StikDebug)
+
+[StikDebug](https://github.com/StikDebug/StikDebug) turns JIT on from the device itself.
+**Set up StikDebug** on the JIT page does what a PC can do for it:
+
+1. It downloads a fixed StikDebug release to your Downloads folder and checks its SHA-256.
+2. It opens AltServer. You choose the file there and sign in, because the kit never
+   handles your Apple ID.
+3. Once StikDebug is on the device, the button shows the remaining steps. Pairing and the
+   loopback VPN (the free app Clash Mi) can only be set up on the device.
+
+With a free Apple ID, StikDebug takes one of the 3 places for sideloaded apps and has to
+be renewed every 7 days. Before iOS 27 it needs a pairing file, which the kit does not create.
 
 ---
 

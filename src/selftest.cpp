@@ -190,6 +190,9 @@ void test_jit() {
 
     auto apps = lik::parse_app_list("com.shop.app\r\norg.emu.ABCDE12345\nthread 'main' panicked at x.rs\n\n");
     check(apps == std::vector<std::string>({"org.emu.ABCDE12345", "com.shop.app"}), "jit: sideloaded apps come first, errors are no apps");
+    check(lik::has_app({"com.stik.stikdebug.ABCDE12345"}, lik::STIKDEBUG_ID) && lik::has_app({"com.nebula.clashmi"}, lik::CLASH_MI_ID) &&
+              !lik::has_app({"com.stik.stikdebug.widget", "com.other.app"}, lik::STIKDEBUG_ID) && !lik::has_app({}, lik::STIKDEBUG_ID),
+          "jit: StikDebug found with and without a team id");
     check(lik::parse_dev_mode("Device DeveloperMode\nx disabled") == lik::DevMode::Off &&
               lik::parse_dev_mode("x enabled") == lik::DevMode::On && lik::parse_dev_mode("") == lik::DevMode::Unknown,
           "jit: Developer Mode read");

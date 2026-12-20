@@ -1,11 +1,12 @@
-# Installs everything the kit needs. Used by the installer and by the
-# "Set up everything" button. Every download is pinned: winget checks its own
+# Installs everything the kit needs. Used by the installer, the "Set up everything"
+# button and the "Set up StikDebug" button. Every download is pinned: winget checks its own
 # manifests, the device tools are checked against the SHA-256 values below.
 param(
     [Parameter(Mandatory)][string]$ToolsDir,
     [switch]$ToolsOnly,     # device tools only, needs no admin rights
     [switch]$UsbBridge,     # also install usbipd-win (checkm8 via WSL2)
     [switch]$BridgeOnly,    # nothing but usbipd-win
+    [switch]$StikDebug,     # nothing but the StikDebug app, saved to Downloads
     [switch]$NoPause        # do not wait for a key after an error
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,10 @@ $ddiFiles = [ordered]@{
     'Image.dmg.trustcache'   = 'c82e227c779a726cf7a8ebf4a12d807d3d0d9ac4'
     'BuildManifest.plist'    = '8a1bdfb94677db0a935749c1daa57ffa0bd4b569'  # last: the app takes it as "complete"
 }
+
+# JIT on the device itself. Signed and installed by the user with AltServer.
+$stikUrl = 'https://github.com/StikDebug/StikDebug/releases/download/3.4.0/StikDebug-3.4.0.ipa'
+$stikSha = '15267b067ee7c7db6d43208fbb644402ee022bc27d1b26ef16247306e88a00aa'
 
 function Step([string]$Name, [scriptblock]$Action) {
     Write-Host "`n> $Name" -ForegroundColor Cyan
@@ -121,6 +126,17 @@ function Install-DeveloperImage {
     }
 }
 
+function Save-StikDebug {
+    $downloadsDir = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+    $target = Join-Path $downloadsDir (Split-Path $stikUrl -Leaf)
+    Write-Host "  $target"
+    if ((Test-Path $target) -and (Get-FileHash $target -Algorithm SHA256).Hash -eq $stikSha) { Write-Host '  already downloaded'; return }
+    $part = "$target.part"
+    Invoke-WebRequest $stikUrl -OutFile $part -UseBasicParsing
+    if ((Get-FileHash $part -Algorithm SHA256).Hash -ne $stikSha) { Remove-Item $part; throw 'checksum mismatch: StikDebug' }
+    Move-Item $part $target -Force
+}
+
 function Install-AppleUsbDriver {
     $devices = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^USB\\VID_05AC&PID_12[0-9A-F]{2}\\')
     if (-not $devices) { Write-Host '  no iPhone or iPad connected, iTunes brings the driver along'; return }
@@ -145,6 +161,10 @@ function Install-AppleUsbDriver {
 }
 
 Write-Host 'Legacy iOS Kit - setup' -ForegroundColor White
+if ($StikDebug) {
+    Step 'StikDebug' { Save-StikDebug }
+    exit $script:failed.Count
+}
 if (-not $BridgeOnly) {
     Step 'Device tools' { Install-DeviceTools }
     Step 'Developer image (for JIT)' { Install-DeveloperImage }

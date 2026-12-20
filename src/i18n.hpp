@@ -23,6 +23,8 @@ std::string T(const std::string& en, std::initializer_list<std::string> args = {
 
 // Long help texts, also keys for T().
 extern const char* const HELP_APPS;
+extern const char* const HELP_STIK_INSTALL;
+extern const char* const HELP_STIK_USE;
 
 // For the self-tests: one row per text, one column per language, English first.
 const std::vector<std::vector<const char*>>& translation_table();
