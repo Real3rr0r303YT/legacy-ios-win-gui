@@ -198,19 +198,32 @@ function Invoke-Palera1n([bool]$rootful) {
     $apple = @((usbipd state | ConvertFrom-Json).Devices | Where-Object { $_.InstanceId -like '*VID_05AC*' })
     if (-not $apple) { throw 'No Apple device on USB. Connect the iPhone and try again.' }
     $busid = $apple[0].BusId
-    usbipd bind --busid $busid --force 2>$null   # first time needs this; harmless after
+    # Apple Mobile Device Service holds the normal-mode device, so usbipd cannot hand it
+    # to WSL ("busy (exported)"). Free it for the run, like quitting iTunes before a jailbreak.
+    $stoppedAmds = $false
+    $amds = Get-Service 'Apple Mobile Device Service' -ErrorAction SilentlyContinue
+    if ($amds -and $amds.Status -eq 'Running') {
+        Stop-Service $amds -Force -ErrorAction SilentlyContinue; $stoppedAmds = $true
+    }
+    usbipd bind --busid $busid --force 2>$null    # first time needs this; harmless after
+    usbipd detach --busid $busid 2>$null          # clear any stale export from an earlier run
+    # usbipd can only attach into a WSL distro that is already running, so hold it open.
+    $keeper = Start-Job -ScriptBlock { param($d) wsl.exe -d $d -u root -- sleep 3600 } -ArgumentList $cm8Distro
+    Start-Sleep 3
     # Auto-attach in the background so the bridge survives the recovery/DFU re-enumerations.
+    # usbipd 5.x takes the distro as the value of --wsl (there is no --distribution).
     $job = Start-Job -ScriptBlock {
-        param($b, $d) usbipd attach --wsl --busid $b --distribution $d --auto-attach
+        param($b, $d) usbipd attach --wsl $d --busid $b --auto-attach
     } -ArgumentList $busid, $cm8Distro
-    Start-Sleep 2
+    Start-Sleep 3
     try {
         $flag = if ($rootful) { '-f' } else { '-l' }
         Write-Host "Starting palera1n $flag. Follow its steps (it reboots to recovery, then asks for DFU)." -ForegroundColor Cyan
         wsl.exe -d $cm8Distro -u root -- /usr/local/bin/palera1n $flag
     } finally {
-        Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
+        foreach ($j in $job, $keeper) { Stop-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force -ErrorAction SilentlyContinue }
         usbipd detach --busid $busid 2>$null
+        if ($stoppedAmds) { Start-Service 'Apple Mobile Device Service' -ErrorAction SilentlyContinue }
     }
 }
 
