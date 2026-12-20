@@ -171,6 +171,8 @@ cmake/nomanifest.specs   drops the toolchain's bare default manifest
 - **Tools** — shows what each tool does and whether it was found.
 - **Checklists** — the checkm8, JIT, Install apps and Tools pages list what is ready (`✓`)
   and what is missing (`✗`), with one sentence about the next thing to do.
+- **palen1x** — a hint page that points to the official USB-boot palen1x for the
+  actual checkm8 jailbreak, which the in-Windows WSL bridge cannot finish reliably.
 
 ---
 
@@ -302,7 +304,7 @@ The build produces a console self-test runner; the GUI exe can also run it via a
 .\build\legacy-ios-win-gui.exe --selftest
 ```
 
-Current status: **67 / 67 passing** — USB/`irecovery` parsers, mode classification,
+Current status: **70 / 70 passing** — USB/`irecovery` parsers, mode classification,
 command building, the checkm8/pongoOS command builders, the AltStore prerequisite
 check, the JIT debugger dialogue against a scripted device, complete translations in
 every language, and the decoy tripwire.
@@ -379,15 +381,31 @@ over the same WSL bridge:
   of the system volume. The first rootful run builds that copy (`palera1n -c`) and
   needs several GB of free space; rootful is being phased out upstream.
 
-Both open an elevated console, bind and `usbipd attach --wsl --auto-attach` the
-connected Apple device (so the bridge survives the recovery/DFU re-enumerations),
-and then hand over to palera1n, which guides you through DFU. This is **tethered**
+Both open an elevated console, bind and attach the connected Apple device over
+`usbipd`, re-attaching it across the recovery/DFU re-enumerations, and then hand
+over to palera1n, which guides you through DFU. This is **tethered**
 (re-run after every power-off) and only works on **A7–A11** chips; turn the device
 passcode off and back up first. Undo a jailbreak with `palera1n --force-revert`
 (add `-f` for rootful). The install (pinned `v2.4`, SHA-256 checked) and the run
 path live in `installer/install-deps.ps1`; the buttons are wired in `ui.cpp`
-(`launch_palera1n`). The WSL + usbipd route is finicky — if the attach drops when
-the device switches mode, re-run the button.
+(`launch_palera1n`). The WSL + usbipd bridge re-binds and re-attaches the device
+across each mode switch, but the pwned-DFU reconnect after checkm8 does not
+reliably survive its latency; for a dependable jailbreak use the **palen1x** page
+below.
+
+### Reliable jailbreak with palen1x (USB boot)
+
+On real hardware the WSL + usbipd bridge runs checkm8 cleanly up to
+"Checkmate!", but the pwned device re-enumerates faster than the bridge can
+re-attach it, so palera1n loops on "Device reconnected in DFU mode, starting
+over". This is a structural limit of USB-over-IP, not a bug in the kit.
+
+For the actual jailbreak, the **palen1x** page points to the official,
+open-source [palen1x](https://github.com/palera1n/palen1x): a small Linux image
+you boot from a USB stick, where palera1n runs with direct USB access and the
+reconnect succeeds. This PC still handles detection, backups, restores and JIT;
+palen1x is only for the jailbreak step itself. It works on A7–A11 chips and is
+tethered.
 
 ## AltStore sideloading
 
