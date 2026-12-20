@@ -195,7 +195,8 @@ function Invoke-Palera1n([bool]$rootful) {
     wsl.exe -d $cm8Distro -u root -- test -x /usr/local/bin/palera1n
     if ($LASTEXITCODE -ne 0) { throw "palera1n is not installed in WSL. Run 'Set up checkm8' first." }
     # The connected Apple device, by its USB vendor id (works in normal, recovery and DFU).
-    $apple = @((usbipd state | ConvertFrom-Json).Devices | Where-Object { $_.InstanceId -like '*VID_05AC*' })
+    # Skip ghost entries with no BusId that usbipd state sometimes lists alongside the real one.
+    $apple = @((usbipd state | ConvertFrom-Json).Devices | Where-Object { $_.InstanceId -like '*VID_05AC*' -and $_.BusId })
     if (-not $apple) { throw 'No Apple device on USB. Connect the iPhone and try again.' }
     $busid = $apple[0].BusId
     # Apple Mobile Device Service holds the normal-mode device, so usbipd cannot hand it
@@ -210,10 +211,20 @@ function Invoke-Palera1n([bool]$rootful) {
     # usbipd can only attach into a WSL distro that is already running, so hold it open.
     $keeper = Start-Job -ScriptBlock { param($d) wsl.exe -d $d -u root -- sleep 3600 } -ArgumentList $cm8Distro
     Start-Sleep 3
-    # Auto-attach in the background so the bridge survives the recovery/DFU re-enumerations.
-    # usbipd 5.x takes the distro as the value of --wsl (there is no --distribution).
-    $job = Start-Job -ScriptBlock {
-        param($b, $d) usbipd attach --wsl $d --busid $b --auto-attach
+    # Each mode switch (normal->recovery->DFU, and the pwned-DFU reconnect after checkm8)
+    # re-enumerates the device as a new, unbound USB device on the same busid. Re-bind and
+    # re-attach it, but ONLY while it is not currently attached (ClientIPAddress empty): binding
+    # or attaching during the running exploit disrupts its USB transfers and stalls checkm8.
+    $bridge = Start-Job -ScriptBlock {
+        param($b, $d) $env:WSL_UTF8 = '1'
+        while ($true) {
+            $dev = (usbipd state | ConvertFrom-Json).Devices | Where-Object { $_.BusId -eq $b }
+            if ($dev -and -not $dev.ClientIPAddress) {
+                if (-not $dev.IsForced) { usbipd bind --busid $b --force 2>$null }
+                usbipd attach --wsl $d --busid $b 2>$null
+            }
+            Start-Sleep -Milliseconds 250
+        }
     } -ArgumentList $busid, $cm8Distro
     Start-Sleep 3
     try {
@@ -221,7 +232,7 @@ function Invoke-Palera1n([bool]$rootful) {
         Write-Host "Starting palera1n $flag. Follow its steps (it reboots to recovery, then asks for DFU)." -ForegroundColor Cyan
         wsl.exe -d $cm8Distro -u root -- /usr/local/bin/palera1n $flag
     } finally {
-        foreach ($j in $job, $keeper) { Stop-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force -ErrorAction SilentlyContinue }
+        foreach ($j in $bridge, $keeper) { Stop-Job $j -ErrorAction SilentlyContinue; Remove-Job $j -Force -ErrorAction SilentlyContinue }
         usbipd detach --busid $busid 2>$null
         if ($stoppedAmds) { Start-Service 'Apple Mobile Device Service' -ErrorAction SilentlyContinue }
     }
