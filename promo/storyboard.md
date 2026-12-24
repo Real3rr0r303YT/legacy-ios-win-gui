@@ -39,10 +39,10 @@ cuts, gentle cross-dissolves (300 ms) and a slight Ken Burns push on screenshots
 - **Audio:** VO line 5.
 
 ### Scene 6 — AltStore sideloading (0:37–0:44)
-- **Visual:** Cross-dissolve to `05-altstore-sideload.png`. Pan from the prerequisite
-  check (AltServer / AMDS / Bonjour) down to the `.ipa` picker and the masked
-  password field. Animate a cursor on **"Sideload .ipa"**.
-- **On-screen text:** "AltStore sideloading · password redacted from the log"
+- **Visual:** Cross-dissolve to `05-altstore-sideload.png`. Pan across the
+  prerequisite check (AltServer / AMDS / Bonjour). Animate a cursor on
+  **"Open AltServer"**.
+- **On-screen text:** "AltStore sideloading · your Apple ID stays in AltServer"
 - **Audio:** VO line 6.
 
 ### Scene 7 — StikDebug / JIT (0:44–0:51)

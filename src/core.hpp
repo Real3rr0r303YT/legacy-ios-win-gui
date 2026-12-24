@@ -1,5 +1,6 @@
 // Core backend for legacy-ios-win-gui (native C++).
 //
+// Texts are English and double as translation keys (see i18n.hpp).
 // Everything here is UI-agnostic: pure parsers plus Win32 helpers for process
 // execution, USB enumeration and pairing-record inspection. No window code
 // lives in this layer, so a hung device command can never block the GUI.
@@ -31,7 +32,8 @@ std::string build_command_line(const std::vector<std::string>& argv);
 
 // Run a short command and return combined stdout+stderr; never throws, returns
 // "" on failure or timeout. For bounded probes (irecovery -q, ideviceinfo).
-std::string run_capture(const std::vector<std::string>& argv, int timeout_ms = 5000);
+std::string run_capture(const std::vector<std::string>& argv, int timeout_ms = 5000,
+                        const std::atomic<bool>* cancel = nullptr);
 
 // Streams an external command's output to a callback on a worker thread. The
 // callback runs OFF the UI thread; the UI must marshal it onto its own loop.
@@ -111,26 +113,18 @@ struct Step {
 };
 
 struct Workflow {
-    std::string key, name, summary, device_scope;
+    std::string key, name, summary;
     std::vector<Step> steps;
 };
 
 const std::vector<Workflow>& workflows();
 
 // checkm8 / pongoOS / Project Sandcastle steps, driven by the dedicated tab.
-// Placeholders: %PONGOCMD% (a raw pongoOS command), %BOOTIMG% (a boot image the
-// user picks), %SANDCASTLE% (a Project Sandcastle image). Built via build_command
-// like any Step, so the same resolver and tool-presence checks apply.
+// Placeholders: %PONGOCMD% (a raw pongoOS command) and %BOOTIMG% (a boot image or
+// Project Sandcastle image the user picks). Built via build_command like any Step,
+// so the same resolver and tool-presence checks apply.
 const std::vector<Step>& pongo_steps();
 const Step* find_step(const std::vector<Step>& steps, const std::string& key);
-
-// AltStore sideloading via AltServer for Windows, driven by the dedicated tab.
-// Placeholders: %UDID% (auto-filled from the device poll), %APPLEID% (the Apple
-// ID e-mail) and %IPA% (the .ipa the user picks). The Apple ID password is never
-// a placeholder here and never passes through build_command or the log: the UI
-// injects it into the child argv at launch and redacts it. Built via build_command
-// like any Step, so the same resolver and tool-presence checks apply.
-const std::vector<Step>& altstore_steps();
 
 inline constexpr const char* CONFIRM_PHRASE = "Yes, do as I say";
 
@@ -147,36 +141,35 @@ struct BuildResult {
 BuildResult build_command(const Step& step, const ToolRegistry& tools,
                           const std::map<std::string, std::string>& params = {});
 
-// ---------------------------------------------------------------- stikdebug
-struct PairingInfo {
-    std::string path, udid, host_id, system_buid, error;
-    bool has_certificates = false;
-    bool has_private_keys = false;
-    std::vector<std::string> safe_keys;  // never contains a private-key field
-};
-
+// ------------------------------------------------------------ pairing records
 std::string default_lockdown_dir();
 std::vector<std::string> list_pairing_records(const std::string& dir = "");
-PairingInfo inspect_pairing_record(const std::string& path);
-bool export_pairing_record(const std::string& src, const std::string& dst,
-                           std::string& err);
 
 struct Prereq {
     std::string name;
     bool ok;
     std::string detail;
 };
-std::vector<Prereq> check_prerequisites(const ToolRegistry& tools);
-extern const char* STIK_GUIDANCE;
 
 // AltStore sideloading prerequisites: AltServer, Apple's Mobile Device Support
 // (from iTunes) and Bonjour, plus at least one lockdown pairing record. Tool
 // presence comes from the registry; the Apple components are detected by their
 // standard install paths.
 std::vector<Prereq> check_altstore_prereqs(const ToolRegistry& tools);
-extern const char* ALTSTORE_GUIDANCE;
 
-// Pure helper exposed for tests: is this plist key a private-key field?
-bool is_secret_key(const std::string& key);
+// True if a program with this file name ("AltServer.exe") is running.
+bool process_running(const std::string& exe_name);
+
+// What the setup script installs, for the start page.
+std::vector<Prereq> check_setup(const ToolRegistry& tools);
+
+// A7-A11 devices only, judged by ProductType (e.g. "iPhone10,3").
+bool checkm8_capable(const std::string& model);
+
+// Plain-language device status for the start page.
+struct DeviceSummary {
+    std::string title, hint;
+};
+DeviceSummary summarize_device(const DeviceState& d);
 
 }  // namespace lik
